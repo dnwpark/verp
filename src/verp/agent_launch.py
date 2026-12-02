@@ -23,7 +23,7 @@ def get_project_system_prompt() -> str | None:
 def agent_env() -> dict[str, str]:
     """Environment for a launched agent process.
 
-    Sets VERP_PROJECT, the agent's fixed identity for `verp issue` (empty when
+    Sets VERP_PROJECT, the project the agent was launched in (empty when
     launched outside a project), so it survives the agent changing directory.
     """
     env = os.environ.copy()

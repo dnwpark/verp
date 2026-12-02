@@ -49,8 +49,6 @@ from verp.git import (
     worktree_count,
     worktree_remove,
 )
-from verp.issues.identity import resolve_caller
-from verp.issues.orphans import open_issues, release_project_issues
 from verp.project import setup_new
 from verp.status import (
     console,
@@ -346,12 +344,6 @@ def cmd_delete() -> int:
     else:
         print(f"project '{name}' has no changes")
 
-    issues = open_issues(name)
-    if issues:
-        print("open issues will be released to the backlog:")
-        for issue in issues:
-            print(f"  #{issue.id} {issue.title}")
-
     answer = input("\ndelete? [y/N] ").strip().lower()
     if answer != "y":
         print("aborted")
@@ -379,15 +371,9 @@ def cmd_delete() -> int:
                 if answer != "y":
                     return 1
 
-    # Resolve before removal: the cwd may be inside project_dir.
-    caller = resolve_caller()
     subprocess.run(["rm", "-rf", str(project_dir)], check=True)
     delete_project(name)
     print(f"deleted '{name}'")
-    released = release_project_issues(name, caller)
-    if released:
-        n = len(released)
-        print(f"released {n} issue{'s' if n != 1 else ''} to the backlog")
     return 0
 
 
