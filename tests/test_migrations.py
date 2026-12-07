@@ -63,6 +63,8 @@ def test_migrate_from_zero(data_dir: Path) -> None:
             ("verp_pid", "INTEGER", False),
             ("terminal_app", "TEXT", False),
             ("terminal_data", "TEXT", False),
+            ("agent_type", "TEXT", True),
+            ("pinned", "INTEGER", True),
         ]
         assert _pk(conn, "agents") == {"session_id"}
 
@@ -73,21 +75,10 @@ def test_migrate_from_zero(data_dir: Path) -> None:
         ]
         assert _pk(conn, "config") == {"key"}
 
-        # --- sessions ---
-        assert _columns(conn, "sessions") == [
-            ("verp_pid", "INTEGER", False),
-            ("session_id", "TEXT", True),
-        ]
-        assert _pk(conn, "sessions") == {"verp_pid"}
+        # --- no sessions table ---
+        assert _columns(conn, "sessions") == []
 
         # --- deployed files match versioned sources ---
-        latest = _VERSIONS_DIR / "latest"
-        assert (data_dir / "track.sh").read_text() == (
-            latest / "track.sh"
-        ).read_text()
-        assert (data_dir / "claude-settings.json").read_text() == (
-            latest / "claude_settings.json"
-        ).read_text()
         assert (data_dir / "kitty" / "verp.conf").read_text() == (
             _VERSIONS_DIR / "20" / "kitty" / "verp.conf"
         ).read_text()
@@ -98,8 +89,6 @@ def test_migrate_from_zero(data_dir: Path) -> None:
         }
         expected = {
             Path("verp.db"),
-            Path("track.sh"),
-            Path("claude-settings.json"),
             Path("kitty/verp.conf"),
         }
         assert actual == expected

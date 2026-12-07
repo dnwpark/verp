@@ -137,6 +137,14 @@ def _migration_v12(project_info: ProjectInfo) -> None:
         settings.unlink()
 
 
+def _migration_v24(project_info: ProjectInfo) -> None:
+    # Claude support removed: drop leftover `.claude/` dirs if empty.
+    claude_dir = Path(project_info.path) / ".claude"
+    for d in (claude_dir / "hooks", claude_dir):
+        if d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
+
+
 _MIGRATIONS: dict[int, Callable[[ProjectInfo], None]] = {
     3: _migration_v3,
     4: _migration_v4,
@@ -147,6 +155,7 @@ _MIGRATIONS: dict[int, Callable[[ProjectInfo], None]] = {
     9: _migration_v9,
     10: _migration_v10,
     12: _migration_v12,
+    24: _migration_v24,
 }
 
 

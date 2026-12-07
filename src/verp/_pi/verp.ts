@@ -33,11 +33,6 @@ export default function (pi: ExtensionAPI) {
     return basename(file, extname(file)); // <uuid>.jsonl → <uuid>
   }
 
-  pi.on("session_start", async (_event, ctx) => {
-    const id = sessionId(ctx);
-    if (id) hook("hook_session_start", id);
-  });
-
   pi.on("session_shutdown", async (_event, ctx) => {
     const id = sessionId(ctx);
     if (id) hook("hook_session_end", id);

@@ -1,4 +1,4 @@
-"""Shared launch helpers for agent wrappers (`verp claude`, `verp pi`)."""
+"""Shared launch helpers for agent wrappers (`verp pi`)."""
 
 import os
 

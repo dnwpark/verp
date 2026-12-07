@@ -331,7 +331,7 @@ def cmd_delete() -> int:
                     f"{repo}: {ahead} unpushed commit{'s' if ahead != 1 else ''}"
                 )
 
-    known = set(repos) | {".claude"}
+    known = set(repos)
     for entry in project_dir.iterdir():
         if entry.name not in known:
             kind = "directory" if entry.is_dir() else "file"

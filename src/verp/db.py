@@ -15,8 +15,6 @@ from verp.paths import DATA_DIR
 class AgentStatus(StrEnum):
     WORKING = "working"
     WAITING_PROMPT = "waiting_prompt"
-    WAITING_PERMISSION = "waiting_permission"
-    ASKING_QUESTION = "asking_question"
     COMPACTING = "compacting"
     PAUSED = "paused"
 
@@ -45,12 +43,12 @@ class AgentInfo:
     updated_at: int
     verp_pid: int | None = None
     terminal: TerminalInfo | None = None
-    agent_type: AgentKind = AgentKind.CLAUDE
+    agent_type: AgentKind = AgentKind.PI
     pinned: bool = False
 
 
 _VERSIONS_DIR = Path(__file__).parent / "_versions"
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 
 def _db_path(data_dir: Path) -> Path:
@@ -214,6 +212,21 @@ def _migrate_to_v23(conn: sqlite3.Connection, data_dir: Path) -> None:
     )
 
 
+def _migrate_to_v24(conn: sqlite3.Connection, data_dir: Path) -> None:
+    # Remove Claude support: drop Claude agents and Claude-only state.
+    conn.execute("DELETE FROM agents WHERE agent_type != 'pi'")
+    conn.execute(
+        "DELETE FROM agents"
+        " WHERE status IN ('waiting_permission', 'asking_question')"
+    )
+    conn.execute("DELETE FROM config WHERE key = 'claude_dir_version'")
+    conn.execute("DROP TABLE IF EXISTS sessions")
+    for name in ("track.sh", "claude-settings.json"):
+        (data_dir / name).unlink(missing_ok=True)
+    for name in ("claude_dir", "debug"):
+        shutil.rmtree(data_dir / name, ignore_errors=True)
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -238,6 +251,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     21: _migrate_to_v21,
     22: _migrate_to_v22,
     23: _migrate_to_v23,
+    24: _migrate_to_v24,
 }
 
 
@@ -436,11 +450,6 @@ def is_project_dir(path: Path) -> bool:
 def _verp_pid() -> int | None:
     import os
 
-    from verp.paths import verp_sock_pid
-
-    sock = os.environ.get("VERP_SOCKET", "")
-    if sock:
-        return verp_sock_pid(sock)
     pid_str = os.environ.get("VERP_PID", "")
     if pid_str:
         try:
@@ -527,41 +536,10 @@ def has_agent_by_verp_pid(verp_pid: int) -> bool:
     return row is not None
 
 
-def register_session(verp_pid: int, session_id: str) -> None:
-    with _db() as conn:
-        with conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO sessions (verp_pid, session_id) VALUES (?, ?)",
-                (verp_pid, session_id),
-            )
-
-
-def get_session_id(verp_pid: int) -> str | None:
-    if not _db_path(DATA_DIR).exists():
-        return None
-    with _db() as conn:
-        row = conn.execute(
-            "SELECT session_id FROM sessions WHERE verp_pid = ?", (verp_pid,)
-        ).fetchone()
-    return str(row["session_id"]) if row is not None else None
-
-
 def remove_agents_by_pid(pid: int) -> None:
     with _db() as conn:
         with conn:
             conn.execute("DELETE FROM agents WHERE verp_pid = ?", (pid,))
-            conn.execute("DELETE FROM sessions WHERE verp_pid = ?", (pid,))
-
-
-def set_agents_status_by_pid(
-    pid: int, status: AgentStatus, timestamp: int
-) -> None:
-    with _db() as conn:
-        with conn:
-            conn.execute(
-                "UPDATE agents SET status = ?, updated_at = ? WHERE verp_pid = ?",
-                (status, timestamp, pid),
-            )
 
 
 def set_agent_tool(session_id: str, tool: str) -> None:
@@ -632,7 +610,7 @@ def _agent_info_from_row(row: sqlite3.Row) -> AgentInfo:
     try:
         agent_type = AgentKind(str(row["agent_type"]))
     except ValueError:
-        agent_type = AgentKind.CLAUDE
+        agent_type = AgentKind.PI
     return AgentInfo(
         session_id=str(row["session_id"]),
         directory=str(row["directory"]),

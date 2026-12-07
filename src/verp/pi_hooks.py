@@ -3,19 +3,11 @@ from verp.db import (
     AgentStatus,
     _verp_pid,
     has_agent_by_verp_pid,
-    register_session,
     remove_agent,
     reset_agent_tool,
     set_agent_status,
     set_agent_tool,
 )
-
-
-def cmd_internal_hook_pi_session_start(session_id: str, timestamp: int) -> int:
-    pid = _verp_pid()
-    if pid is not None:
-        register_session(pid, session_id)
-    return 0
 
 
 def cmd_internal_hook_pi_session_end(session_id: str, timestamp: int) -> int:
@@ -127,7 +119,6 @@ def cmd_internal_hook_pi_jump(
 
 
 __all__ = [
-    "cmd_internal_hook_pi_session_start",
     "cmd_internal_hook_pi_session_end",
     "cmd_internal_hook_pi_agent_start",
     "cmd_internal_hook_pi_agent_settled",

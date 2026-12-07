@@ -6,16 +6,6 @@ import textwrap
 
 import argcomplete
 
-from verp.claude_hooks import (
-    cmd_internal_hook_permission_request,
-    cmd_internal_hook_post_tool_use,
-    cmd_internal_hook_post_tool_use_failure,
-    cmd_internal_hook_pre_tool_use,
-    cmd_internal_hook_session_end,
-    cmd_internal_hook_session_start,
-    cmd_internal_hook_stop,
-    cmd_internal_hook_user_prompt_submit,
-)
 from verp.commands import (
     cmd_add,
     cmd_agent_clear,
@@ -41,7 +31,6 @@ from verp.db import all_project_infos, init_db
 from verp.git import REPO_DIR
 from verp.paths import DATA_DIR
 from verp.project import init_project
-from verp.claude_terminal import cmd_claude
 from verp.pi_terminal import cmd_pi
 from verp.pi_hooks import (
     cmd_internal_hook_pi_agent_settled,
@@ -50,29 +39,23 @@ from verp.pi_hooks import (
     cmd_internal_hook_pi_compact_start,
     cmd_internal_hook_pi_jump,
     cmd_internal_hook_pi_session_end,
-    cmd_internal_hook_pi_session_start,
     cmd_internal_hook_pi_tool_call,
     cmd_internal_hook_pi_tool_result,
 )
 
 
 def main() -> None:
-    # Ensure that we don't exit before the stop hook is fully processed.
-    if len(sys.argv) > 1 and sys.argv[1] in ("_claude", "_pi"):
+    # Ensure that we don't exit before the hook is fully processed.
+    if len(sys.argv) > 1 and sys.argv[1] == "_pi":
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
     from contextlib import closing
-    from verp.claude_dir import init_claude_dir
     from verp.pi_dir import init_pi_dir
 
     with closing(init_db(DATA_DIR)) as conn:
-        init_claude_dir(conn)
         init_pi_dir(conn)
     for project_info in all_project_infos():
         init_project(project_info)
-
-    if len(sys.argv) > 1 and sys.argv[1] == "claude":
-        sys.exit(cmd_claude(sys.argv[2:]))
 
     if len(sys.argv) > 1 and sys.argv[1] == "pi":
         sys.exit(cmd_pi(sys.argv[2:]))
@@ -84,8 +67,7 @@ def main() -> None:
           pull                     pull repos and fetch worktrees
           repo                     manage git repos
           agent                    manage agents
-          claude [args...]         launch claude with verp hooks
-          pi [args...]            launch pi with verp hooks
+          pi [args...]             launch pi with verp hooks
 
         project:
           status                   show git status of each worktree
@@ -187,69 +169,11 @@ def main() -> None:
     )
     p_agent_focus.add_argument("id", help="session ID prefix")
 
-    p_verp_claude = sub.add_parser(
-        "claude", help="launch claude with verp hooks"
-    )
-    p_verp_claude.add_argument("args", nargs=argparse.REMAINDER)
-
     p_verp_pi = sub.add_parser("pi", help="launch pi with verp hooks")
     p_verp_pi.add_argument("args", nargs=argparse.REMAINDER)
 
-    p_internal = sub.add_parser("_internal")
-    internal_sub = p_internal.add_subparsers(
-        dest="internal_command", required=True
-    )
-    p_agent_remove = internal_sub.add_parser("agent_remove")
-    p_agent_remove.add_argument("session_id")
-
-    p_claude = sub.add_parser("_claude")
-    claude_sub = p_claude.add_subparsers(dest="claude_command", required=True)
-    p_claude_hook_session_start = claude_sub.add_parser("hook_session_start")
-    p_claude_hook_session_start.add_argument("session_id")
-    p_claude_hook_session_start.add_argument("timestamp", type=int)
-    p_claude_hook_session_end = claude_sub.add_parser("hook_session_end")
-    p_claude_hook_session_end.add_argument("session_id")
-    p_claude_hook_session_end.add_argument("timestamp", type=int)
-    p_claude_hook_pre_tool_use = claude_sub.add_parser("hook_pre_tool_use")
-    p_claude_hook_pre_tool_use.add_argument("session_id")
-    p_claude_hook_pre_tool_use.add_argument("directory")
-    p_claude_hook_pre_tool_use.add_argument("tool")
-    p_claude_hook_pre_tool_use.add_argument("timestamp", type=int)
-    p_claude_hook_post_tool_use_failure = claude_sub.add_parser(
-        "hook_post_tool_use_failure"
-    )
-    p_claude_hook_post_tool_use_failure.add_argument("session_id")
-    p_claude_hook_post_tool_use_failure.add_argument("directory")
-    p_claude_hook_post_tool_use_failure.add_argument("tool")
-    p_claude_hook_post_tool_use_failure.add_argument("timestamp", type=int)
-    p_claude_hook_post_tool_use = claude_sub.add_parser("hook_post_tool_use")
-    p_claude_hook_post_tool_use.add_argument("session_id")
-    p_claude_hook_post_tool_use.add_argument("directory")
-    p_claude_hook_post_tool_use.add_argument("tool")
-    p_claude_hook_post_tool_use.add_argument("timestamp", type=int)
-    p_claude_hook_permission_request = claude_sub.add_parser(
-        "hook_permission_request"
-    )
-    p_claude_hook_permission_request.add_argument("session_id")
-    p_claude_hook_permission_request.add_argument("directory")
-    p_claude_hook_permission_request.add_argument("tool")
-    p_claude_hook_permission_request.add_argument("timestamp", type=int)
-    p_claude_hook_user_prompt_submit = claude_sub.add_parser(
-        "hook_user_prompt_submit"
-    )
-    p_claude_hook_user_prompt_submit.add_argument("session_id")
-    p_claude_hook_user_prompt_submit.add_argument("directory")
-    p_claude_hook_user_prompt_submit.add_argument("timestamp", type=int)
-    p_claude_hook_stop = claude_sub.add_parser("hook_stop")
-    p_claude_hook_stop.add_argument("session_id")
-    p_claude_hook_stop.add_argument("directory")
-    p_claude_hook_stop.add_argument("timestamp", type=int)
-
     p_pi_hooks = sub.add_parser("_pi")
     pi_sub = p_pi_hooks.add_subparsers(dest="pi_command", required=True)
-    p_pi_hook_session_start = pi_sub.add_parser("hook_session_start")
-    p_pi_hook_session_start.add_argument("session_id")
-    p_pi_hook_session_start.add_argument("timestamp", type=int)
     p_pi_hook_session_end = pi_sub.add_parser("hook_session_end")
     p_pi_hook_session_end.add_argument("session_id")
     p_pi_hook_session_end.add_argument("timestamp", type=int)
@@ -328,63 +252,10 @@ def main() -> None:
             sys.exit(cmd_agent_clear(args.id))
         elif args.agent_command == "focus":
             sys.exit(cmd_agent_focus(args.id))
-    elif args.command == "_claude":
-        if args.claude_command == "hook_session_start":
-            sys.exit(
-                cmd_internal_hook_session_start(args.session_id, args.timestamp)
-            )
-        elif args.claude_command == "hook_session_end":
-            sys.exit(
-                cmd_internal_hook_session_end(args.session_id, args.timestamp)
-            )
-        elif args.claude_command == "hook_pre_tool_use":
-            sys.exit(
-                cmd_internal_hook_pre_tool_use(
-                    args.session_id, args.directory, args.tool, args.timestamp
-                )
-            )
-        elif args.claude_command == "hook_post_tool_use_failure":
-            sys.exit(
-                cmd_internal_hook_post_tool_use_failure(
-                    args.session_id, args.directory, args.tool, args.timestamp
-                )
-            )
-        elif args.claude_command == "hook_post_tool_use":
-            sys.exit(
-                cmd_internal_hook_post_tool_use(
-                    args.session_id, args.directory, args.tool, args.timestamp
-                )
-            )
-        elif args.claude_command == "hook_permission_request":
-            sys.exit(
-                cmd_internal_hook_permission_request(
-                    args.session_id, args.directory, args.tool, args.timestamp
-                )
-            )
-        elif args.claude_command == "hook_user_prompt_submit":
-            sys.exit(
-                cmd_internal_hook_user_prompt_submit(
-                    args.session_id, args.directory, args.timestamp
-                )
-            )
-        elif args.claude_command == "hook_stop":
-            sys.exit(
-                cmd_internal_hook_stop(
-                    args.session_id, args.directory, args.timestamp
-                )
-            )
-    elif args.command == "claude":
-        sys.exit(cmd_claude(args.args))
     elif args.command == "pi":
         sys.exit(cmd_pi(args.args))
     elif args.command == "_pi":
-        if args.pi_command == "hook_session_start":
-            sys.exit(
-                cmd_internal_hook_pi_session_start(
-                    args.session_id, args.timestamp
-                )
-            )
-        elif args.pi_command == "hook_session_end":
+        if args.pi_command == "hook_session_end":
             sys.exit(
                 cmd_internal_hook_pi_session_end(
                     args.session_id, args.timestamp

@@ -1,15 +1,15 @@
 # verp
 
-A CLI tool for managing multi-repository projects using Git worktrees, with built-in tracking of Claude agent activity.
+A CLI tool for managing multi-repository projects using Git worktrees, with built-in tracking of pi agent activity.
 
 ## Purpose
 
-`verp` solves the problem of working across multiple related repositories at once. It groups repos into **projects**, where each project checks out a shared branch across all repos as Git worktrees. When using Claude, `verp` hooks into Claude's event system to track what agents are doing in real time.
+`verp` solves the problem of working across multiple related repositories at once. It groups repos into **projects**, where each project checks out a shared branch across all repos as Git worktrees. When using pi through `verp pi`, a bundled pi extension reports lifecycle events back to `verp` to track what agents are doing in real time.
 
 **Core concepts:**
 - **Repo** — a Git repository cloned into `DATA_DIR/repos/`
 - **Project** — a named directory containing worktrees for one or more repos, all on a shared branch
-- **Agent** — a running Claude session, tracked via hooks
+- **Agent** — a running pi session, tracked via the verp pi extension
 
 ---
 
@@ -78,10 +78,10 @@ verp push [-f]              # Push the branch to origin, creating the remote bra
 
 ### Agents
 
-Agent tracking works by running Claude through `verp claude`, which wraps the Claude CLI with hooks that report session events back to verp's internal database.
+Agent tracking works by running pi through `verp pi`, which loads a verp extension into pi that reports session events back to verp's internal database.
 
 ```bash
-verp claude [args...]       # Launch Claude with verp hooks enabled
+verp pi [args...]           # Launch pi with the verp extension enabled
 ```
 
 Once agents are running, you can monitor them:
@@ -102,7 +102,7 @@ verp agent focus <id>       # Focus the terminal window running an agent
 An interactive full-screen TUI.
 
 Each row shows:
-- **Session ID** — first 8 characters of the Claude session ID
+- **Session ID** — agent kind prefix plus the first 8 characters of the pi session ID
 - **Directory** — the project or worktree the agent is working in; project names are highlighted in purple
 - **Status** — color-coded current state, with active tool name when applicable
 - **Age** — time since last status update
@@ -125,15 +125,13 @@ Pinned agents sort to the top of the list. Their session ID, directory, and stat
 |---|---|---|
 | `working` | green | Agent is actively using a tool |
 | `waiting_prompt` | yellow | Agent is waiting for user input |
-| `waiting_permission` | orange | Agent is waiting for a permission decision |
-| `asking_question` | orange | Agent is asking the user a question |
-| `compacting` | green | Agent is compacting its conversation (pi only) |
+| `compacting` | green | Agent is compacting its conversation |
 | `paused` | grey | Manually set as paused |
 
 Note: Only one instance runs at a time — launching a second `verp agent monitor` focuses the existing one instead of opening a new window.
 
-**Jump to monitor from a Claude session:**
-Press `Ctrl+\` in any `verp claude` session to focus a running monitor window. From the monitor, press `Enter` on a selected agent to jump back.
+**Jump to monitor from a pi session:**
+Press `Ctrl+\` in any `verp pi` session to focus a running monitor window. From the monitor, press `Enter` on a selected agent to jump back.
 
 **Terminal support for window focusing:**
 | Terminal | Support |
@@ -143,7 +141,7 @@ Press `Ctrl+\` in any `verp claude` session to focus a running monitor window. F
 | kitty | ✓\* |
 | Ghostty | ✓ (1.4+) |
 
-\* kitty requires `allow_remote_control yes` in kitty.conf for per-window focus. verp adds this automatically on first `verp claude` run inside kitty.
+\* kitty requires `allow_remote_control yes` in kitty.conf for per-window focus. verp adds this automatically the first time it runs inside kitty.
 
 ---
 
@@ -156,22 +154,14 @@ Press `Ctrl+\` in any `verp claude` session to focus a running monitor window. F
 All persistent state lives in `DATA_DIR` (`~/.local/share/verp/`):
 - `verp.db` — SQLite database with `projects`, `agents`, and `config` tables
 - `repos/` — Git clones used as worktree sources; not bare — bare clones do not set up `refs/remotes/origin/HEAD`, which is needed to identify the primary branch. Treated as mirrors: `verp pull` resets them to `origin/<primary>`, discarding any local changes
-- `track.sh` — shell hook handler deployed by migrations, called by Claude on every hook event
-- `claude-settings.json` — Claude hook registration config
-- `monitor.pid` — singleton lock file for the agent monitor (`pid:tty` format)
-- `claude_dir/` — isolated directory passed to `verp claude` via `--add-dir`; contains `.claude/` with managed skills and CLAUDE.md
+- `pi-extension.ts` — pi extension deployed from `src/verp/_pi/verp.ts`; loaded by `verp pi` via `--extension`
+- `kitty/verp.conf` — kitty remote control config, included from `kitty.conf` when running in kitty
+- `monitor.pid` — singleton lock file for the agent monitor (JSON)
 - `pi_dir/` — managed pi resources (`PI_DIR` in `paths.py`); contains `skills/` with bundled verp skills
-
-User-customizable Claude config lives in `CONFIG_DIR` (`~/.config/verp/`):
-- `.claude/` — user-authored skills and CLAUDE.md; passed to `verp claude` via `--add-dir` if it exists
 
 ### Hook integration
 
-`verp claude` launches Claude with a `claude_settings.json` that registers `track.sh` as a hook for: `SessionStart`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `UserPromptSubmit`, `Stop`, `SessionEnd`.
-
-`track.sh` receives hook data via stdin and calls `verp _claude hook_<event>` with the parsed fields. These internal commands update the `agents` table in SQLite.
-
-`PermissionRequest` and `UserPromptSubmit` are synchronous hooks — `verp` blocks and renders a permission dialog in the terminal via a PTY wrapper and Unix socket when needed.
+`verp pi` launches pi with `--extension DATA_DIR/pi-extension.ts` and sets `VERP_PID` to its own PID. The extension calls `verp _pi hook_<event>` on pi lifecycle events (`session_shutdown`, `agent_start`, `agent_settled`, `tool_call`, `tool_result`, `session_before_compact`, `session_compact`). These internal commands update the `agents` table in SQLite. The extension also registers `Ctrl+\` to jump to the agent monitor and exposes managed skills from `pi_dir/skills/` via `resources_discover`.
 
 ### Key source files
 
@@ -180,24 +170,20 @@ User-customizable Claude config lives in `CONFIG_DIR` (`~/.config/verp/`):
 | `src/verp/cli.py` | All CLI commands and argument parsing |
 | `src/verp/db.py` | SQLite layer and schema migrations |
 | `src/verp/git.py` | Thin wrappers around git subprocess calls |
-| `src/verp/paths.py` | All path constants (`DATA_DIR`, `CLAUDE_DIR`, `PI_DIR`, `CONFIG_DIR`, `USER_CLAUDE_DIR`) |
-| `src/verp/claude_dir.py` | Managed `CLAUDE_DIR` content versioning and sync |
+| `src/verp/paths.py` | All path constants (`DATA_DIR`, `PI_DIR`) |
 | `src/verp/pi_dir.py` | Managed `pi-extension.ts` versioning and deployment |
 | `src/verp/pi_hooks.py` | pi lifecycle hook handlers (`cmd_internal_hook_pi_*`) |
 | `src/verp/pi_terminal.py` | Subprocess launcher and `cmd_pi` |
-| `src/verp/agent_launch.py` | Shared launch helpers for `verp claude` / `verp pi` (`agent_env`, `get_project_system_prompt`) |
-| `src/verp/claude_permission_hook.py` | Permission dialog rendering and socket communication |
+| `src/verp/agent_launch.py` | Launch helpers for `verp pi` (`agent_env`, `get_project_system_prompt`) |
 | `src/verp/status.py` | Rich-formatted git status display |
 | `src/verp/project.py` | Project migration logic for config updates |
-| `src/verp/_versions/` | Versioned `track.sh` and `claude_settings.json` for each schema version |
+| `src/verp/_versions/` | Versioned files deployed by historical schema migrations |
 | `src/verp/focus/` | Terminal window focus module (extensible, platform/terminal dispatch) |
-| `_claude/` | Bundled managed Claude config (skills, CLAUDE.md); symlinked into package as `src/verp/_claude` |
+| `src/verp/_pi/` | Bundled pi extension (`verp.ts`) and managed skills (`skills/`) |
 
 ### Schema migrations
 
-`db.py` runs migrations automatically on startup via `init_db()`. Each version in `_versions/` may update `track.sh` and/or `claude_settings.json` deployed to `DATA_DIR`.
-
-`claude_dir.py` manages `CLAUDE_DIR` content separately via `CLAUDE_DIR_VERSION`. When bundled content in `_claude/` changes, increment `CLAUDE_DIR_VERSION` and add a migration to `claude_dir.py`.
+`db.py` runs migrations automatically on startup via `init_db()`. When adding a migration, increment `SCHEMA_VERSION` and add an entry to `_MIGRATIONS`. Files a migration deploys to `DATA_DIR` live under `_versions/<version>/`.
 
 `pi_dir.py` manages `pi-extension.ts` and `pi_dir/` together via `PI_DIR_VERSION`. When `src/verp/_pi/verp.ts` or any content in `src/verp/_pi/skills/` changes, increment `PI_DIR_VERSION` and add a migration to `pi_dir.py`.
 
