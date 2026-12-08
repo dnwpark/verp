@@ -21,6 +21,7 @@ from verp.db import (
     get_project,
     is_project_dir,
     is_repo_in_project,
+    project_name_at,
     projects_using_repo,
     remove_repo_from_project,
 )
@@ -74,8 +75,9 @@ def err(msg: str) -> None:
 def get_current_project() -> ProjectInfo | None:
     cwd = Path.cwd().resolve()
     for p in [cwd, *cwd.parents]:
-        if is_project_dir(p):
-            return get_project(p.name)
+        name = project_name_at(p)
+        if name is not None:
+            return get_project(name)
     return None
 
 
@@ -106,18 +108,44 @@ def _rollback_worktrees(
                 branch_delete(rp, branch)
 
 
+def project_name_error(name: str, branch: str) -> str | None:
+    """Why `name` (with its branch) can't be used for a new project, if so.
+
+    Names may be nested with '/' (eg. `platform/user-auth/tests`). Segments
+    starting with '_' are reserved for verp.
+    """
+    for segment in name.split("/"):
+        if not segment:
+            return "empty path segment"
+        if segment in (".", ".."):
+            return f"'{segment}' is not allowed"
+        if segment.startswith("_"):
+            return f"'{segment}': segments starting with '_' are reserved"
+    result = run(["git", "check-ref-format", "--branch", branch], check=False)
+    if result.returncode != 0:
+        return f"'{branch}' is not a valid branch name"
+    return None
+
+
 def cmd_new(name: str, repos: list[str]) -> int:
     name = name.strip("/")
-    if "/" in name:
-        err(f"invalid project name '{name}': must not contain '/'")
+    branch = f"{branch_prefix()}{name}"
+    problem = project_name_error(name, branch)
+    if problem is not None:
+        err(f"invalid project name '{name}': {problem}")
         return 1
 
-    branch = f"{branch_prefix()}{name}"
     project_dir = (Path.cwd() / name).resolve()
 
     if project_dir.exists():
         err(f"project '{name}' already exists at {project_dir}")
         return 1
+
+    for parent in project_dir.parents:
+        parent_name = project_name_at(parent)
+        if parent_name is not None:
+            err(f"cannot create a project inside project '{parent_name}'")
+            return 1
 
     # Validate all repos exist before creating anything
     repo_paths: list[Path] = []
@@ -671,7 +699,8 @@ def _fetch_worktrees(project_infos: list[ProjectInfo]) -> int:
 
 def _pull_worktree(worktree: Worktree) -> int:
     rc = _pull_repos([worktree.repo])
-    print(f"fetching {worktree.project_dir.name}/{worktree.repo}...")
+    project_name = project_name_at(worktree.project_dir)
+    print(f"fetching {project_name}/{worktree.repo}...")
     with repo_lock(REPO_DIR / worktree.repo):
         result = fetch(worktree.path)
     if result.returncode != 0:

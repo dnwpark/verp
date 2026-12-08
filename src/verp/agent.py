@@ -21,15 +21,17 @@ class DirectoryParts(NamedTuple):
 
 def directory_parts(directory: str) -> DirectoryParts:
     """Compute the display parts of a directory path for agent list rendering."""
-    from verp.db import is_project_dir
+    from verp.db import project_name_at
 
     path = Path(directory)
-    if is_project_dir(path):
-        return DirectoryParts(project_name=path.name, suffix="")
+    name = project_name_at(path)
+    if name is not None:
+        return DirectoryParts(project_name=name, suffix="")
     for p in path.parents:
-        if is_project_dir(p):
+        name = project_name_at(p)
+        if name is not None:
             return DirectoryParts(
-                project_name=p.name, suffix=f"/{path.relative_to(p)}"
+                project_name=name, suffix=f"/{path.relative_to(p)}"
             )
     home = Path.home()
     try:

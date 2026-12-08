@@ -1,0 +1,98 @@
+import os
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+Verp = Callable[..., subprocess.CompletedProcess[str]]
+
+
+@pytest.fixture()
+def verp(tmp_path: Path) -> Verp:
+    """Run the verp CLI against an isolated DATA_DIR with one cloned repo."""
+    gitconfig = tmp_path / "gitconfig"
+    gitconfig.write_text(
+        "[user]\n\tname = test\n\temail = test@example.com\n"
+        "[init]\n\tdefaultBranch = main\n"
+    )
+    env = {
+        **os.environ,
+        "VERP_DATA_DIR": str(tmp_path / "data"),
+        "GIT_CONFIG_GLOBAL": str(gitconfig),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    env.pop("VERP_PID", None)
+    work = tmp_path / "work"
+    work.mkdir()
+
+    def git(*args: str, cwd: Path = tmp_path) -> None:
+        subprocess.run(["git", *args], cwd=cwd, env=env, check=True)
+
+    git("init", "-q", "src")
+    git("commit", "-q", "--allow-empty", "-m", "init", cwd=tmp_path / "src")
+    git("clone", "-q", "--bare", "src", "origin.git")
+
+    def run(
+        *args: str, cwd: Path = work, input: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-c", "from verp.cli import main; main()", *args],
+            cwd=cwd,
+            env=env,
+            input=input,
+            capture_output=True,
+            text=True,
+        )
+
+    assert run("repo", "clone", str(tmp_path / "origin.git")).returncode == 0
+    run.work = work  # type: ignore[attr-defined]
+    return run
+
+
+def test_flat_name_still_works(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("new", "my-project", "origin").returncode == 0
+    where = verp("where", cwd=work / "my-project" / "origin")
+    assert "project:  my-project" in where.stdout
+    assert "branch:   my-project" in where.stdout
+
+
+def test_nested_name(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    result = verp("new", "platform/user-auth/tests", "origin")
+    assert result.returncode == 0, result.stderr
+    project_dir = work / "platform" / "user-auth" / "tests"
+    assert (project_dir / "origin").is_dir()
+
+    where = verp("where", cwd=project_dir / "origin")
+    assert "project:  platform/user-auth/tests" in where.stdout
+    assert "branch:   platform/user-auth/tests" in where.stdout
+
+    # Plain folders above a project aren't projects.
+    assert verp("where", cwd=work / "platform").returncode == 1
+
+
+def test_nested_siblings(verp: Verp) -> None:
+    assert verp("new", "platform/a", "origin").returncode == 0
+    assert verp("new", "platform/b", "origin").returncode == 0
+    listing = verp("list").stdout
+    assert "platform/a" in listing and "platform/b" in listing
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["_lead", "platform/_", "platform/_x/tests", "a//b", "a/../b", "a..b"],
+)
+def test_invalid_names(verp: Verp, name: str) -> None:
+    result = verp("new", name)
+    assert result.returncode == 1
+    assert "invalid project name" in result.stderr
+
+
+def test_no_project_inside_project(verp: Verp) -> None:
+    assert verp("new", "outer", "origin").returncode == 0
+    result = verp("new", "outer/inner")
+    assert result.returncode == 1
+    assert "inside project 'outer'" in result.stderr

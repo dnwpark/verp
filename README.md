@@ -52,6 +52,8 @@ verp new <name> [repos...]  # Create a new project (optionally add repos immedia
 verp list                   # List all projects
 ```
 
+Project names can be nested with `/` (eg. `verp new platform/user-auth/tests` creates `platform/user-auth/tests/` on branch `<prefix>platform/user-auth/tests`). Directories above a project are plain folders, and a project can't be created inside another project. Name segments starting with `_` are reserved for verp.
+
 **Inside a project directory:**
 
 ```bash
