@@ -58,6 +58,17 @@ DB schema migrations run automatically on startup via `init_db()`. Each migratio
 
 `pi-extension.ts` and `pi_dir/` are versioned together via `PI_DIR_VERSION` in `pi_dir.py` and tracked in the `config` table. When updating `src/verp/_pi/verp.ts` or any content in `src/verp/_pi/skills/`, increment `PI_DIR_VERSION` and add an entry to `_MIGRATIONS` in `pi_dir.py`.
 
+## Project names
+
+Names can be nested with `/` (eg. `platform/auth`); the branch is `<prefix><name>`. Logic lives in `commands.py` (`project_name_error`, `project_root`, `project_folders`, `resolve_new_project`).
+
+- **Root:** the directory `verp new` was run from. Derived, not stored: the project path minus its name segments (`project_root`).
+- **Folders:** the directories between the root and the project (`project_folders`). `hello/world` rooted at `my_dir` has the folder `my_dir/hello`. Flat projects have none.
+- **Inference:** if the cwd is a folder of an existing project, or inside one, the new name is relative to that project's root (`verp new friend` in `my_dir/hello` gives `hello/friend`). Otherwise it's relative to the cwd, so flat projects anywhere else behave as before.
+- **No roots inside folders:** a new project's folders must not be another project's root (flat or nested), eg. `verp new hello/world` from `my_dir` fails if a project was created from `my_dir/hello`.
+- **Other checks:** no empty, `.` / `..` or `_`-prefixed segments (`_` is reserved for verp); the branch must pass `git check-ref-format`; no project inside another project.
+- Projects are looked up by path (`project_name_at`), never by directory basename.
+
 ## Hook integration
 
 `verp pi` launches pi with `--extension DATA_DIR/pi-extension.ts` and sets `VERP_PID` to the wrapper's PID. The extension calls `verp _pi hook_<event>` on pi lifecycle events (`session_shutdown`, `agent_start`, `agent_settled`, `tool_call`, `tool_result`, `session_before_compact`, `session_compact`), which updates the `agents` table. It also registers `Ctrl+\` to jump to the agent monitor (`hook_jump`) and exposes `pi_dir/skills/` via `resources_discover`.

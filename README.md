@@ -52,11 +52,9 @@ verp new <name> [repos...]  # Create a new project (optionally add repos immedia
 verp list                   # List all projects
 ```
 
-Project names can be nested with `/` (eg. `verp new platform/user-auth/tests` creates `platform/user-auth/tests/` on branch `<prefix>platform/user-auth/tests`). Directories above a project are plain folders, and a project can't be created inside another project. Name segments starting with `_` are reserved for verp.
+Project names can be nested with `/`. Running `verp new platform/auth` creates `platform/auth/` on the branch `<prefix>platform/auth`. Projects can't be created inside other projects. Name parts starting with `_` are reserved for verp.
 
-A project's *root* is the directory `verp new` was run from, and a nested name's *folders* are the directories between the root and the project (eg. `verp new hello/world` run in `my_dir` creates `my_dir/hello/world`, rooted at `my_dir`, with the folder `my_dir/hello`). New projects stay consistent with them:
-- `verp new friend` inside a folder is named relative to that folder's root: in `my_dir/hello`, it gives `hello/friend`. Elsewhere, names are relative to the current directory as usual, so flat projects in `work/` and `work/sub/` are both fine
-- a new project's folders can't be another project's root: `verp new hello/world` in `my_dir` fails if `friend` was created from `my_dir/hello`; run `verp new world` from `my_dir/hello` instead
+Nested names stay consistent with each other. If `my_dir` has the project `hello/world`, running `verp new friend` in `my_dir/hello` creates `hello/friend`. If you created a project from `my_dir/hello`, running `verp new hello/world` from `my_dir` fails.
 
 **Inside a project directory:**
 
