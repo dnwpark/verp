@@ -442,14 +442,19 @@ def remove_repo_from_project(project_name: str, repo: str) -> None:
             )
 
 
-def is_project_dir(path: Path) -> bool:
+def project_name_at(path: Path) -> str | None:
+    """Name of the project whose directory is exactly `path`, if any."""
     if not _db_path(DATA_DIR).exists():
-        return False
+        return None
     with _db() as conn:
         row = conn.execute(
-            "SELECT 1 FROM projects WHERE path = ?", (str(path),)
+            "SELECT name FROM projects WHERE path = ?", (str(path),)
         ).fetchone()
-    return row is not None
+    return None if row is None else str(row["name"])
+
+
+def is_project_dir(path: Path) -> bool:
+    return project_name_at(path) is not None
 
 
 def _verp_pid() -> int | None:

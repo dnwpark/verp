@@ -21,6 +21,7 @@ from verp.db import (
     get_project,
     is_project_dir,
     is_repo_in_project,
+    project_name_at,
     projects_using_repo,
     remove_repo_from_project,
 )
@@ -74,8 +75,9 @@ def err(msg: str) -> None:
 def get_current_project() -> ProjectInfo | None:
     cwd = Path.cwd().resolve()
     for p in [cwd, *cwd.parents]:
-        if is_project_dir(p):
-            return get_project(p.name)
+        name = project_name_at(p)
+        if name is not None:
+            return get_project(name)
     return None
 
 
@@ -106,18 +108,113 @@ def _rollback_worktrees(
                 branch_delete(rp, branch)
 
 
-def cmd_new(name: str, repos: list[str]) -> int:
-    name = name.strip("/")
-    if "/" in name:
-        err(f"invalid project name '{name}': must not contain '/'")
+def project_name_error(name: str) -> str | None:
+    """Why `name` can't be used for a new project, if so.
+
+    Names may be nested with '/' (eg. `platform/user-auth/tests`). Segments
+    starting with '_' are reserved for verp.
+    """
+    for segment in name.split("/"):
+        if not segment:
+            return "empty path segment"
+        if segment in (".", ".."):
+            return f"'{segment}' is not allowed"
+        if segment.startswith("_"):
+            return f"'{segment}': segments starting with '_' are reserved"
+    return None
+
+
+def project_root(project_info: ProjectInfo) -> Path:
+    """The directory a project's name is relative to.
+
+    eg. `hello/world` at `/a/hello/world` is rooted at `/a`.
+    """
+    depth = len(project_info.name.split("/"))
+    return Path(project_info.path).parents[depth - 1]
+
+
+def project_folders(project_info: ProjectInfo) -> list[Path]:
+    """Directories inside a project's nested name.
+
+    eg. `a/b/c` rooted at `/r` has folders `/r/a` and `/r/a/b`. Flat projects
+    have none.
+    """
+    folders = []
+    folder = project_root(project_info)
+    for segment in project_info.name.split("/")[:-1]:
+        folder = folder / segment
+        folders.append(folder)
+    return folders
+
+
+def resolve_new_project(typed: str, cwd: Path) -> tuple[str, Path] | str:
+    """Resolve `verp new <typed>` run in `cwd` to (name, project_dir).
+
+    Nested names stay consistent with existing projects:
+    - Inside a folder of an existing nested project, the name is relative to
+      that project's root, so `verp new friend` in `/a/hello` next to
+      `hello/world` gives `hello/friend`. Otherwise it's relative to `cwd`.
+    - The new project's folders must not be another project's root, since
+      that directory would then hold projects named relative to two
+      different roots. This is returned as an error message.
+    """
+    project_dir = (cwd / typed).resolve()
+    infos = all_project_infos()
+    folder_roots = {
+        folder: project_root(info)
+        for info in infos
+        for folder in project_folders(info)
+    }
+    root = next(
+        (folder_roots[p] for p in [cwd, *cwd.parents] if p in folder_roots),
+        cwd,
+    )
+
+    roots: dict[Path, list[str]] = {}
+    for info in infos:
+        roots.setdefault(project_root(info), []).append(info.name)
+    for folder in project_dir.parents:
+        if folder == root or not folder.is_relative_to(root):
+            break
+        if folder in roots:
+            rel = project_dir.relative_to(folder)
+            return (
+                f"{folder} already has projects named relative to it"
+                f" ({', '.join(sorted(roots[folder]))}); run `verp new {rel}`"
+                f" from {folder} instead"
+            )
+
+    return str(project_dir.relative_to(root)), project_dir
+
+
+def cmd_new(typed: str, repos: list[str]) -> int:
+    typed = typed.strip("/")
+    problem = project_name_error(typed)
+    if problem is not None:
+        err(f"invalid project name '{typed}': {problem}")
         return 1
 
+    resolved = resolve_new_project(typed, Path.cwd().resolve())
+    if isinstance(resolved, str):
+        err(resolved)
+        return 1
+    name, project_dir = resolved
+
     branch = f"{branch_prefix()}{name}"
-    project_dir = (Path.cwd() / name).resolve()
+    result = run(["git", "check-ref-format", "--branch", branch], check=False)
+    if result.returncode != 0:
+        err(f"invalid project name '{name}': '{branch}' is not a valid branch")
+        return 1
 
     if project_dir.exists():
         err(f"project '{name}' already exists at {project_dir}")
         return 1
+
+    for parent in project_dir.parents:
+        parent_name = project_name_at(parent)
+        if parent_name is not None:
+            err(f"cannot create a project inside project '{parent_name}'")
+            return 1
 
     # Validate all repos exist before creating anything
     repo_paths: list[Path] = []
@@ -671,7 +768,8 @@ def _fetch_worktrees(project_infos: list[ProjectInfo]) -> int:
 
 def _pull_worktree(worktree: Worktree) -> int:
     rc = _pull_repos([worktree.repo])
-    print(f"fetching {worktree.project_dir.name}/{worktree.repo}...")
+    project_name = project_name_at(worktree.project_dir)
+    print(f"fetching {project_name}/{worktree.repo}...")
     with repo_lock(REPO_DIR / worktree.repo):
         result = fetch(worktree.path)
     if result.returncode != 0:
