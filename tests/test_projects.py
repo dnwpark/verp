@@ -135,3 +135,14 @@ def test_name_relative_to_root_from_deeper_folder(verp: Verp) -> None:
     assert result.returncode == 0, result.stderr
     where = verp("where", cwd=work / "a" / "b" / "d")
     assert "project:  a/b/d" in where.stdout
+
+
+def test_flat_project_beside_nested_tree(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("new", "hello/world", "origin").returncode == 0
+    (work / "sub").mkdir()
+    result = verp("new", "foo", cwd=work / "sub")
+    assert result.returncode == 0, result.stderr
+    where = verp("where", cwd=work / "sub" / "foo")
+    assert "project:  foo" in where.stdout
+    assert "branch:   foo" in where.stdout
