@@ -41,6 +41,7 @@ from verp.git import (
     push,
     rebase,
     remote_url,
+    repo_lock,
     reset_to_origin,
     rev_parse,
     run,
@@ -96,12 +97,13 @@ def _rollback_worktrees(
     ones), prune stale metadata, and delete branches that did not exist before.
     """
     for rp, worktree_dir, had_branch in reversed(created):
-        worktree_remove(rp, worktree_dir)
-        if worktree_dir.exists():
-            shutil.rmtree(worktree_dir, ignore_errors=True)
-        worktree_prune(rp)
-        if not had_branch and branch_exists(rp, branch):
-            branch_delete(rp, branch)
+        with repo_lock(rp):
+            worktree_remove(rp, worktree_dir)
+            if worktree_dir.exists():
+                shutil.rmtree(worktree_dir, ignore_errors=True)
+            worktree_prune(rp)
+            if not had_branch and branch_exists(rp, branch):
+                branch_delete(rp, branch)
 
 
 def cmd_new(name: str, repos: list[str]) -> int:
@@ -135,8 +137,9 @@ def cmd_new(name: str, repos: list[str]) -> int:
     created: list[tuple[Path, Path, bool]] = []
     for repo, rp in zip(repos, repo_paths):
         worktree_dir = project_dir / repo
-        had_branch = branch_exists(rp, branch)
-        result = worktree_add(rp, branch, worktree_dir)
+        with repo_lock(rp):
+            had_branch = branch_exists(rp, branch)
+            result = worktree_add(rp, branch, worktree_dir)
         created.append((rp, worktree_dir, had_branch))
         if result.returncode != 0:
             err(
@@ -186,8 +189,9 @@ def cmd_add(repos: list[str]) -> int:
     added: list[str] = []
     for repo, rp in zip(repos, repo_paths):
         worktree_dir = project_dir / repo
-        had_branch = branch_exists(rp, project_info.branch)
-        result = worktree_add(rp, project_info.branch, worktree_dir)
+        with repo_lock(rp):
+            had_branch = branch_exists(rp, project_info.branch)
+            result = worktree_add(rp, project_info.branch, worktree_dir)
         created.append((rp, worktree_dir, had_branch))
         if result.returncode != 0:
             err(
@@ -231,19 +235,22 @@ def cmd_remove(repo: str) -> int:
     wt = project_dir / repo
     rp = REPO_DIR / repo
 
-    if wt.is_dir():
-        result = worktree_remove(rp, wt)
-        if result.returncode != 0:
-            err(f"failed to remove worktree: {result.stderr.strip()}")
-            return 1
-    else:
-        worktree_prune(rp)
+    with repo_lock(rp):
+        if wt.is_dir():
+            result = worktree_remove(rp, wt)
+            if result.returncode != 0:
+                err(f"failed to remove worktree: {result.stderr.strip()}")
+                return 1
+        else:
+            worktree_prune(rp)
 
-    if branch_exists(rp, branch):
-        result = branch_delete(rp, branch)
-        if result.returncode != 0:
-            err(f"failed to delete branch {branch}: {result.stderr.strip()}")
-            return 1
+        if branch_exists(rp, branch):
+            result = branch_delete(rp, branch)
+            if result.returncode != 0:
+                err(
+                    f"failed to delete branch {branch}: {result.stderr.strip()}"
+                )
+                return 1
 
     remove_repo_from_project(name, repo)
     print(f"removed '{repo}' from project '{name}'")
@@ -353,7 +360,8 @@ def cmd_delete() -> int:
         wt = project_dir / repo
         rp = REPO_DIR / repo
         if wt.is_dir():
-            result = worktree_remove(rp, wt)
+            with repo_lock(rp):
+                result = worktree_remove(rp, wt)
             if result.returncode != 0:
                 err(
                     f"failed to remove worktree for {repo}: {result.stderr.strip()}"
@@ -361,15 +369,17 @@ def cmd_delete() -> int:
                 answer = input("keep going? [y/N] ").strip().lower()
                 if answer != "y":
                     return 1
-        if branch_exists(rp, branch):
-            result = branch_delete(rp, branch)
-            if result.returncode != 0:
-                err(
-                    f"failed to delete branch {branch} in {repo}: {result.stderr.strip()}"
-                )
-                answer = input("keep going? [y/N] ").strip().lower()
-                if answer != "y":
-                    return 1
+        with repo_lock(rp):
+            deleted = (
+                branch_delete(rp, branch) if branch_exists(rp, branch) else None
+            )
+        if deleted is not None and deleted.returncode != 0:
+            err(
+                f"failed to delete branch {branch} in {repo}: {deleted.stderr.strip()}"
+            )
+            answer = input("keep going? [y/N] ").strip().lower()
+            if answer != "y":
+                return 1
 
     subprocess.run(["rm", "-rf", str(project_dir)], check=True)
     delete_project(name)
@@ -551,23 +561,24 @@ def cmd_repo_remove(repo: str) -> int:
             continue
 
         wt = project_dir / repo
-        if wt.is_dir():
-            result = worktree_remove(rp, wt)
-            if result.returncode != 0:
-                err(f"failed to remove worktree: {result.stderr.strip()}")
-                rc = 1
-                continue
-        else:
-            worktree_prune(rp)
+        with repo_lock(rp):
+            if wt.is_dir():
+                result = worktree_remove(rp, wt)
+                if result.returncode != 0:
+                    err(f"failed to remove worktree: {result.stderr.strip()}")
+                    rc = 1
+                    continue
+            else:
+                worktree_prune(rp)
 
-        if branch_exists(rp, branch):
-            result = branch_delete(rp, branch)
-            if result.returncode != 0:
-                err(
-                    f"failed to delete branch {branch}: {result.stderr.strip()}"
-                )
-                rc = 1
-                continue
+            if branch_exists(rp, branch):
+                result = branch_delete(rp, branch)
+                if result.returncode != 0:
+                    err(
+                        f"failed to delete branch {branch}: {result.stderr.strip()}"
+                    )
+                    rc = 1
+                    continue
 
         remove_repo_from_project(project_name, repo)
         print(f"removed '{repo}' from project '{project_name}'")
@@ -584,12 +595,18 @@ def cmd_repo_unclone(repo: str) -> int:
     if using:
         err(f"repo '{repo}' is used by project(s): {', '.join(using)}")
         return 1
-    shutil.rmtree(rp)
+    with repo_lock(rp):
+        shutil.rmtree(rp)
     print(f"removed {rp}")
     return 0
 
 
 def _sync_repo(repo: str, rp: Path) -> int:
+    with repo_lock(rp):
+        return _sync_repo_locked(repo, rp)
+
+
+def _sync_repo_locked(repo: str, rp: Path) -> int:
     result = fetch(rp)
     if result.returncode != 0:
         err(f"fetch failed for {repo}:\n{result.stderr.strip()}")
@@ -642,7 +659,8 @@ def _fetch_worktrees(project_infos: list[ProjectInfo]) -> int:
                 rc = 1
                 continue
             print(f"fetching {name}/{repo}...")
-            result = fetch(wt)
+            with repo_lock(REPO_DIR / repo):
+                result = fetch(wt)
             if result.returncode != 0:
                 err(f"fetch failed:\n{result.stderr.strip()}")
                 rc = 1
@@ -654,7 +672,8 @@ def _fetch_worktrees(project_infos: list[ProjectInfo]) -> int:
 def _pull_worktree(worktree: Worktree) -> int:
     rc = _pull_repos([worktree.repo])
     print(f"fetching {worktree.project_dir.name}/{worktree.repo}...")
-    result = fetch(worktree.path)
+    with repo_lock(REPO_DIR / worktree.repo):
+        result = fetch(worktree.path)
     if result.returncode != 0:
         err(f"fetch failed:\n{result.stderr.strip()}")
         return rc | 1

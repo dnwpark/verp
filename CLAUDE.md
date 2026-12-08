@@ -48,7 +48,7 @@ When adding or removing anything stored in `DATA_DIR`, update the Data section i
 
 All persistent state lives in `DATA_DIR` (`~/.local/share/verp/`):
 - `verp.db` — SQLite database (schema version defined by `SCHEMA_VERSION` in `db.py`), in WAL mode; `verp.db-wal` and `verp.db-shm` are its write-ahead log and shared-memory index
-- `repos/` — central repo store (`REPO_DIR` in `git.py`); not bare — bare clones do not set up `refs/remotes/origin/HEAD`, which `primary_branch()` relies on. Treated as mirrors: `verp pull` fetches then force-checks-out `origin/<primary>` and runs `git clean -fd`, discarding any local state
+- `repos/` — central repo store (`REPO_DIR` in `git.py`); not bare — bare clones do not set up `refs/remotes/origin/HEAD`, which `primary_branch()` relies on. Treated as mirrors: `verp pull` fetches then force-checks-out `origin/<primary>` and runs `git clean -fd`, discarding any local state. Each repo's `.git/verp.lock` serializes verp's own changes to it across processes (`repo_lock` in `git.py`)
 - `pi-extension.ts` — pi extension deployed from `src/verp/_pi/verp.ts`; loaded by `verp pi` via `--extension`
 - `kitty/verp.conf` — kitty remote control config, included from `kitty.conf` when running in kitty
 - `monitor.pid` — singleton lock file for the agent monitor (JSON `MonitorLock`)

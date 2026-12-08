@@ -1,5 +1,9 @@
+import fcntl
 import re
 import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from verp.paths import DATA_DIR
@@ -13,6 +17,35 @@ def run(
     return subprocess.run(
         cmd, cwd=cwd, check=check, capture_output=True, text=True
     )
+
+
+@contextmanager
+def repo_lock(repo_dir: Path) -> Iterator[None]:
+    """Serialize verp's changes to a central repo across verp processes.
+
+    Several agents can run verp at once, and git's own lock files make
+    concurrent worktree/branch/fetch operations on one repo fail rather
+    than wait. The lock lives in the repo's git dir, so it needs no extra
+    state and disappears with the repo.
+    """
+    git_dir = repo_dir / ".git"
+    if not git_dir.is_dir():
+        # Missing repo: let the git command itself report the error.
+        yield
+        return
+    with open(git_dir / "verp.lock", "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(
+                f"waiting for another verp command using {repo_dir.name}...",
+                file=sys.stderr,
+            )
+            fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def branch_prefix() -> str:
