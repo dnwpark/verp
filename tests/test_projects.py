@@ -96,3 +96,34 @@ def test_no_project_inside_project(verp: Verp) -> None:
     result = verp("new", "outer/inner")
     assert result.returncode == 1
     assert "inside project 'outer'" in result.stderr
+
+
+def test_name_relative_to_existing_root(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("new", "hello/world", "origin").returncode == 0
+    result = verp("new", "friend", cwd=work / "hello")
+    assert result.returncode == 0, result.stderr
+    where = verp("where", cwd=work / "hello" / "friend")
+    assert "project:  hello/friend" in where.stdout
+    assert "branch:   hello/friend" in where.stdout
+
+
+def test_no_new_project_across_existing_root(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    (work / "hello").mkdir()
+    assert verp("new", "friend", cwd=work / "hello").returncode == 0
+    result = verp("new", "hello/world")
+    assert result.returncode == 1
+    assert "already has projects named relative to it (friend)" in result.stderr
+    assert "run `verp new world` from" in result.stderr
+    assert not (work / "hello" / "world").exists()
+
+
+def test_closest_root_wins(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    (work / "b").mkdir()
+    assert verp("new", "x", cwd=work / "b").returncode == 0
+    assert verp("new", "a").returncode == 0  # makes `work` a root too
+    assert verp("new", "y", cwd=work / "b").returncode == 0
+    where = verp("where", cwd=work / "b" / "y")
+    assert "project:  y" in where.stdout

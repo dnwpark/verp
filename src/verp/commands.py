@@ -108,8 +108,8 @@ def _rollback_worktrees(
                 branch_delete(rp, branch)
 
 
-def project_name_error(name: str, branch: str) -> str | None:
-    """Why `name` (with its branch) can't be used for a new project, if so.
+def project_name_error(name: str) -> str | None:
+    """Why `name` can't be used for a new project, if so.
 
     Names may be nested with '/' (eg. `platform/user-auth/tests`). Segments
     starting with '_' are reserved for verp.
@@ -121,21 +121,68 @@ def project_name_error(name: str, branch: str) -> str | None:
             return f"'{segment}' is not allowed"
         if segment.startswith("_"):
             return f"'{segment}': segments starting with '_' are reserved"
-    result = run(["git", "check-ref-format", "--branch", branch], check=False)
-    if result.returncode != 0:
-        return f"'{branch}' is not a valid branch name"
     return None
 
 
-def cmd_new(name: str, repos: list[str]) -> int:
-    name = name.strip("/")
-    branch = f"{branch_prefix()}{name}"
-    problem = project_name_error(name, branch)
+def project_root(project_info: ProjectInfo) -> Path:
+    """The directory a project's name is relative to.
+
+    eg. `hello/world` at `/a/hello/world` is rooted at `/a`.
+    """
+    depth = len(project_info.name.split("/"))
+    return Path(project_info.path).parents[depth - 1]
+
+
+def resolve_new_project(typed: str, cwd: Path) -> tuple[str, Path] | str:
+    """Resolve `verp new <typed>` run in `cwd` to (name, project_dir).
+
+    Nested names stay consistent with existing projects: the name is relative
+    to the closest existing project root at or above `cwd`, so running
+    `verp new friend` in `/a/hello` next to `hello/world` gives `hello/friend`.
+    Creating a project across an existing root below `cwd` is an error
+    (returned as a message), since the same directory would then hold
+    projects named relative to two different roots.
+    """
+    project_dir = (cwd / typed).resolve()
+    roots: dict[Path, list[str]] = {}
+    for info in all_project_infos():
+        roots.setdefault(project_root(info), []).append(info.name)
+
+    for root, names in sorted(roots.items()):
+        if root != cwd and root.is_relative_to(cwd):
+            if project_dir.parent.is_relative_to(root):
+                rel = project_dir.relative_to(root)
+                return (
+                    f"{root} already has projects named relative to it"
+                    f" ({', '.join(sorted(names))}); run `verp new {rel}`"
+                    f" from {root} instead"
+                )
+
+    root = next(
+        (p for p in [cwd, *cwd.parents] if p in roots),
+        cwd,
+    )
+    return str(project_dir.relative_to(root)), project_dir
+
+
+def cmd_new(typed: str, repos: list[str]) -> int:
+    typed = typed.strip("/")
+    problem = project_name_error(typed)
     if problem is not None:
-        err(f"invalid project name '{name}': {problem}")
+        err(f"invalid project name '{typed}': {problem}")
         return 1
 
-    project_dir = (Path.cwd() / name).resolve()
+    resolved = resolve_new_project(typed, Path.cwd().resolve())
+    if isinstance(resolved, str):
+        err(resolved)
+        return 1
+    name, project_dir = resolved
+
+    branch = f"{branch_prefix()}{name}"
+    result = run(["git", "check-ref-format", "--branch", branch], check=False)
+    if result.returncode != 0:
+        err(f"invalid project name '{name}': '{branch}' is not a valid branch")
+        return 1
 
     if project_dir.exists():
         err(f"project '{name}' already exists at {project_dir}")
