@@ -57,7 +57,12 @@ def _db_path(data_dir: Path) -> Path:
 
 def _make_connection(data_dir: Path) -> sqlite3.Connection:
     data_dir.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(_db_path(data_dir))
+    # timeout=5.0 (the default, made explicit) waits on locks held by other
+    # verp processes instead of failing immediately.
+    conn = sqlite3.connect(_db_path(data_dir), timeout=5.0)
+    # WAL lets readers (e.g. the monitor) proceed while hooks write. The mode
+    # is persistent, so this only changes anything on the first connection.
+    conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     return conn

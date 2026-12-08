@@ -152,7 +152,7 @@ Press `Ctrl+\` in any `verp pi` session to focus a running monitor window. From 
 ### Data storage
 
 All persistent state lives in `DATA_DIR` (`~/.local/share/verp/`):
-- `verp.db` — SQLite database with `projects`, `agents`, and `config` tables
+- `verp.db` — SQLite database with `projects`, `agents`, and `config` tables, in WAL mode (with `verp.db-wal` and `verp.db-shm` alongside it)
 - `repos/` — Git clones used as worktree sources; not bare — bare clones do not set up `refs/remotes/origin/HEAD`, which is needed to identify the primary branch. Treated as mirrors: `verp pull` resets them to `origin/<primary>`, discarding any local changes
 - `pi-extension.ts` — pi extension deployed from `src/verp/_pi/verp.ts`; loaded by `verp pi` via `--extension`
 - `kitty/verp.conf` — kitty remote control config, included from `kitty.conf` when running in kitty
