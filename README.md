@@ -52,7 +52,7 @@ verp new <name> [repos...]  # Create a new project (optionally add repos immedia
 verp list                   # List all projects
 ```
 
-Project names can be nested with `/`. Running `verp new platform/auth` creates `platform/auth/` on the branch `<prefix>platform/auth`. Projects can't be created inside other projects. Name parts starting with `_` are reserved for verp.
+Project names can be nested with `/`. Running `verp new platform/auth` creates `platform/auth/` on the branch `platform/auth`. Projects can't be created inside other projects. Name parts starting with `_` are reserved for verp.
 
 Nested names stay consistent with each other. If `my_dir` has the project `hello/world`, running `verp new friend` in `my_dir/hello` creates `hello/friend`. If you created a project from `my_dir/hello`, running `verp new hello/world` from `my_dir` fails.
 
