@@ -89,9 +89,20 @@ def test_migrate_from_zero(data_dir: Path) -> None:
         }
         expected = {
             Path("verp.db"),
+            Path("verp.db-wal"),
+            Path("verp.db-shm"),
             Path("kitty/verp.conf"),
         }
         assert actual == expected
 
+    finally:
+        conn.close()
+
+
+def test_connection_uses_wal(data_dir: Path) -> None:
+    conn = init_db(data_dir)
+    try:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        assert mode == "wal"
     finally:
         conn.close()
