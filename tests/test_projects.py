@@ -77,8 +77,10 @@ def test_nested_name(verp: Verp) -> None:
 def test_nested_siblings(verp: Verp) -> None:
     assert verp("new", "platform/a", "origin").returncode == 0
     assert verp("new", "platform/b", "origin").returncode == 0
-    listing = verp("list").stdout
-    assert "platform/a" in listing and "platform/b" in listing
+    work: Path = verp.work  # type: ignore[attr-defined]
+    for leaf in ["a", "b"]:
+        where = verp("where", cwd=work / "platform" / leaf)
+        assert f"project:  platform/{leaf}" in where.stdout
 
 
 @pytest.mark.parametrize(
@@ -146,3 +148,21 @@ def test_flat_project_beside_nested_tree(verp: Verp) -> None:
     where = verp("where", cwd=work / "sub" / "foo")
     assert "project:  foo" in where.stdout
     assert "branch:   foo" in where.stdout
+
+
+def test_list_shows_tree(verp: Verp) -> None:
+    for name in ["flat", "platform/docs", "platform/auth/a", "platform/auth/b"]:
+        assert verp("new", name, "origin").returncode == 0
+    lines = [l for l in verp("list").stdout.splitlines() if l.strip()]
+    assert lines == [
+        "  flat",
+        "    origin (not pushed)",
+        "  platform/",
+        "    auth/",
+        "      a",
+        "        origin (not pushed)",
+        "      b",
+        "        origin (not pushed)",
+        "    docs",
+        "      origin (not pushed)",
+    ]

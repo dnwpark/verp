@@ -585,17 +585,34 @@ def cmd_list() -> int:
         print("no projects found")
         return 0
 
+    # Nested names (eg. `platform/user-auth/tests`) are shown as a tree:
+    # folders once, then each project under them by its last segment.
+    folders: list[str] = []
     for i, project_info in enumerate(projects):
         if i:
             print()
+        *parents, leaf = project_info.name.split("/")
+        common = 0
+        while (
+            common < min(len(folders), len(parents))
+            and folders[common] == parents[common]
+        ):
+            common += 1
+        for depth in range(common, len(parents)):
+            console.print(
+                f"{'  ' * (depth + 1)}[grey70]{parents[depth]}/[/grey70]"
+            )
+        folders = parents
+
+        indent = "  " * (len(parents) + 1)
         project_dir = Path(project_info.path)
-        console.print(f"  [bold]{project_info.name}[/bold]")
+        console.print(f"{indent}[bold]{leaf}[/bold]")
         for repo in project_info.repos:
             status = short_repo_status(repo, project_dir, project_info.branch)
-            console.print(f"    {repo} {status}")
+            console.print(f"{indent}  {repo} {status}")
         for path in extra_git_dirs(project_dir, project_info.repos):
             status = short_untracked_repo_status(path)
-            console.print(f"    {path.name} {status}")
+            console.print(f"{indent}  {path.name} {status}")
 
     return 0
 
