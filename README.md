@@ -177,7 +177,7 @@ All persistent state lives in `DATA_DIR` (`~/.local/share/verp/`):
 
 ### Hook integration
 
-`verp pi` launches pi with `--extension DATA_DIR/pi-extension.ts` and sets `VERP_PID` to its own PID. The extension calls `verp _pi hook_<event>` on pi lifecycle events (`session_shutdown`, `agent_start`, `agent_settled`, `tool_call`, `tool_result`, `session_before_compact`, `session_compact`). These internal commands update the `agents` table in SQLite. The extension also registers `Ctrl+\` to jump to the agent monitor and exposes managed skills from `pi_dir/skills/` via `resources_discover`.
+`verp pi` launches pi with `--extension DATA_DIR/pi-extension.ts` and sets `VERP_PID` to its own PID. The extension calls `verp _pi hook_<event>` on pi lifecycle events (`session_start`, `session_shutdown`, `agent_start`, `agent_settled`, `tool_call`, `tool_result`, `session_before_compact`, `session_compact`). These internal commands update the `agents` table in SQLite. The extension also registers `Ctrl+\` to jump to the agent monitor and exposes managed skills from `pi_dir/skills/` via `resources_discover`.
 
 ### Key source files
 

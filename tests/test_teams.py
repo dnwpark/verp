@@ -112,3 +112,56 @@ def test_one_lead_per_team(verp: Verp) -> None:
             pass
         else:
             raise AssertionError("second lead was allowed")
+
+
+def _lead_session(verp: Verp) -> str:
+    with _db(verp) as conn:
+        return str(conn.execute("SELECT session_id FROM members").fetchone()[0])
+
+
+def test_member_follows_new_session(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    old = _lead_session(verp)
+    for reason in ["new", "resume", "fork"]:
+        new = f"{reason}-session"
+        hook = verp("_pi", "hook_session_start", new, old, reason, "0")
+        assert hook.returncode == 0
+        assert _lead_session(verp) == new
+        old = new
+
+
+def test_session_start_ignores_reload_and_strangers(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    verp("_pi", "hook_session_start", "other", lead, "reload", "0")
+    verp("_pi", "hook_session_start", "x", "not-a-member", "new", "0")
+    assert _lead_session(verp) == lead
+
+
+def test_session_start_into_another_members_session(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    assert verp("team", "new", "infra").returncode == 0
+    with _db(verp) as conn:
+        a, b = [
+            str(r[0])
+            for r in conn.execute("SELECT session_id FROM members ORDER BY id")
+        ]
+    hook = verp("_pi", "hook_session_start", b, a, "resume", "0")
+    assert hook.returncode == 0
+    with _db(verp) as conn:
+        sessions = [
+            str(r[0])
+            for r in conn.execute("SELECT session_id FROM members ORDER BY id")
+        ]
+    assert sessions == [a, b]
+
+
+def test_tree_shows_running_member(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    work: Path = verp.work  # type: ignore[attr-defined]
+    lead = _lead_session(verp)
+    verp("_pi", "hook_agent_start", lead, str(work / "platform" / "_"), "0")
+    tree = verp("team", "tree").stdout
+    assert "★ lead  working" in tree
+    verp("_pi", "hook_session_end", lead, "0")
+    assert "★ lead  stopped" in verp("team", "tree").stdout

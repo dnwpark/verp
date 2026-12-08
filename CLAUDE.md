@@ -78,10 +78,11 @@ Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one
 - `members` — a persistent seat on a team: name, `role` (`lead` / `member`, one lead per team), `session_id` (its current pi session) and `cwd`. A member is running when an agent row has its `session_id`; "stopped" is never stored.
 - `verp team new <name>` creates the team, its lead project `<name>/_` (reserved `_` segment, via `new_project`) and the lead member `lead` with a fresh session ID.
 - Members are addressed as `<team path>/<member>`, eg. `platform/lead`.
+- When a process replaces its session (`/new`, `/resume`, fork), `hook_session_start` moves the member on the previous session ID to the new one (`move_member_session`). The extension reads the previous ID from `previousSessionFile` (`<timestamp>_<id>.jsonl`).
 
 ## Hook integration
 
-`verp pi` launches pi with `--extension DATA_DIR/pi-extension.ts` and sets `VERP_PID` to the wrapper's PID. The extension calls `verp _pi hook_<event>` on pi lifecycle events (`session_shutdown`, `agent_start`, `agent_settled`, `tool_call`, `tool_result`, `session_before_compact`, `session_compact`), which updates the `agents` table. It also registers `Ctrl+\` to jump to the agent monitor (`hook_jump`) and exposes `pi_dir/skills/` via `resources_discover`.
+`verp pi` launches pi with `--extension DATA_DIR/pi-extension.ts` and sets `VERP_PID` to the wrapper's PID. The extension calls `verp _pi hook_<event>` on pi lifecycle events (`session_start`, `session_shutdown`, `agent_start`, `agent_settled`, `tool_call`, `tool_result`, `session_before_compact`, `session_compact`), which updates the `agents` table. It also registers `Ctrl+\` to jump to the agent monitor (`hook_jump`) and exposes `pi_dir/skills/` via `resources_discover`.
 
 ## Agent status values
 
