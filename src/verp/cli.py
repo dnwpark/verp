@@ -32,6 +32,7 @@ from verp.git import REPO_DIR
 from verp.paths import DATA_DIR
 from verp.project import init_project
 from verp.pi_terminal import cmd_pi
+from verp.teams import cmd_team_list, cmd_team_new, cmd_team_tree
 from verp.pi_hooks import (
     cmd_internal_hook_pi_agent_settled,
     cmd_internal_hook_pi_agent_start,
@@ -67,6 +68,7 @@ def main() -> None:
           pull                     pull repos and fetch worktrees
           repo                     manage git repos
           agent                    manage agents
+          team                     manage teams of agents
           pi [args...]             launch pi with verp hooks
 
         project:
@@ -169,6 +171,19 @@ def main() -> None:
     )
     p_agent_focus.add_argument("id", help="session ID prefix")
 
+    p_team = sub.add_parser("team", help="manage teams of agents")
+    team_sub = p_team.add_subparsers(dest="team_command", required=True)
+    p_team_new = team_sub.add_parser(
+        "new", help="create a team with a lead project <name>/_"
+    )
+    p_team_new.add_argument("name", help="team name")
+    p_team_new.add_argument("repos", nargs="*", help="repos for the lead project").completer = repo_completer  # type: ignore[attr-defined]
+    p_team_new.add_argument(
+        "--root", help="directory for the team's projects (default: cwd)"
+    )
+    team_sub.add_parser("list", help="list teams")
+    team_sub.add_parser("tree", help="show teams and their members")
+
     p_verp_pi = sub.add_parser("pi", help="launch pi with verp hooks")
     p_verp_pi.add_argument("args", nargs=argparse.REMAINDER)
 
@@ -252,6 +267,13 @@ def main() -> None:
             sys.exit(cmd_agent_clear(args.id))
         elif args.agent_command == "focus":
             sys.exit(cmd_agent_focus(args.id))
+    elif args.command == "team":
+        if args.team_command == "new":
+            sys.exit(cmd_team_new(args.name, args.repos, args.root))
+        elif args.team_command == "list":
+            sys.exit(cmd_team_list())
+        elif args.team_command == "tree":
+            sys.exit(cmd_team_tree())
     elif args.command == "pi":
         sys.exit(cmd_pi(args.args))
     elif args.command == "_pi":

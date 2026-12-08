@@ -199,7 +199,15 @@ def cmd_new(typed: str, repos: list[str]) -> int:
         err(resolved)
         return 1
     name, project_dir = resolved
+    return new_project(name, project_dir, repos)
 
+
+def new_project(name: str, project_dir: Path, repos: list[str]) -> int:
+    """Create project `name` at `project_dir` with worktrees for `repos`.
+
+    `name` must already be resolved (see `resolve_new_project`). Reserved
+    `_` segments are allowed here, for projects verp creates itself.
+    """
     branch = f"{branch_prefix()}{name}"
     result = run(["git", "check-ref-format", "--branch", branch], check=False)
     if result.returncode != 0:

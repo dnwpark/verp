@@ -75,6 +75,28 @@ def test_migrate_from_zero(data_dir: Path) -> None:
         ]
         assert _pk(conn, "config") == {"key"}
 
+        # --- teams ---
+        assert _columns(conn, "teams") == [
+            ("id", "INTEGER", False),
+            ("name", "TEXT", True),
+            ("parent_team_id", "INTEGER", False),
+            ("root_dir", "TEXT", True),
+            ("created_at", "INTEGER", True),
+        ]
+        assert _pk(conn, "teams") == {"id"}
+
+        # --- members ---
+        assert _columns(conn, "members") == [
+            ("id", "INTEGER", False),
+            ("team_id", "INTEGER", True),
+            ("name", "TEXT", True),
+            ("role", "TEXT", True),
+            ("session_id", "TEXT", True),
+            ("cwd", "TEXT", True),
+            ("created_at", "INTEGER", True),
+        ]
+        assert _pk(conn, "members") == {"id"}
+
         # --- no sessions table ---
         assert _columns(conn, "sessions") == []
 

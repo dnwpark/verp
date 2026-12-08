@@ -19,6 +19,31 @@ class AgentStatus(StrEnum):
     PAUSED = "paused"
 
 
+class MemberRole(StrEnum):
+    LEAD = "lead"
+    MEMBER = "member"
+
+
+@dataclass
+class TeamInfo:
+    id: int
+    name: str
+    parent_team_id: int | None
+    root_dir: str
+    created_at: int
+
+
+@dataclass
+class MemberInfo:
+    id: int
+    team_id: int
+    name: str
+    role: MemberRole
+    session_id: str
+    cwd: str
+    created_at: int
+
+
 @dataclass
 class ProjectInfo:
     name: str
@@ -48,7 +73,7 @@ class AgentInfo:
 
 
 _VERSIONS_DIR = Path(__file__).parent / "_versions"
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 
 
 def _db_path(data_dir: Path) -> Path:
@@ -232,6 +257,44 @@ def _migrate_to_v24(conn: sqlite3.Connection, data_dir: Path) -> None:
         shutil.rmtree(data_dir / name, ignore_errors=True)
 
 
+def _migrate_to_v25(conn: sqlite3.Connection, data_dir: Path) -> None:
+    # Teams and their members. Columns are added by the features that use
+    # them, so this only has what's needed to create and list teams.
+    conn.execute("""
+        CREATE TABLE teams (
+            id             INTEGER PRIMARY KEY,
+            name           TEXT NOT NULL,
+            parent_team_id INTEGER REFERENCES teams(id),
+            root_dir       TEXT NOT NULL,
+            created_at     INTEGER NOT NULL,
+            UNIQUE (parent_team_id, name)
+        )
+    """)
+    # UNIQUE treats NULL parents as distinct, so top-level names need their
+    # own index. They must be unique across roots: the lead project
+    # `<team>/_` would collide otherwise.
+    conn.execute(
+        "CREATE UNIQUE INDEX teams_top_level_name ON teams(name)"
+        " WHERE parent_team_id IS NULL"
+    )
+    conn.execute("""
+        CREATE TABLE members (
+            id         INTEGER PRIMARY KEY,
+            team_id    INTEGER NOT NULL REFERENCES teams(id),
+            name       TEXT NOT NULL,
+            role       TEXT NOT NULL,
+            session_id TEXT NOT NULL UNIQUE,
+            cwd        TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            UNIQUE (team_id, name)
+        )
+    """)
+    conn.execute(
+        "CREATE UNIQUE INDEX members_one_lead ON members(team_id)"
+        " WHERE role = 'lead'"
+    )
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -257,6 +320,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     22: _migrate_to_v22,
     23: _migrate_to_v23,
     24: _migrate_to_v24,
+    25: _migrate_to_v25,
 }
 
 
@@ -653,3 +717,81 @@ def get_agent_by_prefix(prefix: str) -> AgentInfo | None:
             (prefix + "%",),
         ).fetchone()
     return _agent_info_from_row(row) if row is not None else None
+
+
+def all_teams() -> list[TeamInfo]:
+    if not _db_path(DATA_DIR).exists():
+        return []
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT id, name, parent_team_id, root_dir, created_at FROM teams"
+            " ORDER BY id"
+        ).fetchall()
+    return [
+        TeamInfo(
+            id=int(row["id"]),
+            name=str(row["name"]),
+            parent_team_id=(
+                None
+                if row["parent_team_id"] is None
+                else int(row["parent_team_id"])
+            ),
+            root_dir=str(row["root_dir"]),
+            created_at=int(row["created_at"]),
+        )
+        for row in rows
+    ]
+
+
+def all_members() -> list[MemberInfo]:
+    if not _db_path(DATA_DIR).exists():
+        return []
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT id, team_id, name, role, session_id, cwd, created_at"
+            " FROM members ORDER BY id"
+        ).fetchall()
+    return [
+        MemberInfo(
+            id=int(row["id"]),
+            team_id=int(row["team_id"]),
+            name=str(row["name"]),
+            role=MemberRole(str(row["role"])),
+            session_id=str(row["session_id"]),
+            cwd=str(row["cwd"]),
+            created_at=int(row["created_at"]),
+        )
+        for row in rows
+    ]
+
+
+def add_team(
+    name: str,
+    parent_team_id: int | None,
+    root_dir: str,
+    lead_name: str,
+    lead_session_id: str,
+    lead_cwd: str,
+    created_at: int,
+) -> None:
+    """Create a team and its lead member together."""
+    with _db() as conn:
+        with conn:
+            cur = conn.execute(
+                "INSERT INTO teams (name, parent_team_id, root_dir, created_at)"
+                " VALUES (?, ?, ?, ?)",
+                (name, parent_team_id, root_dir, created_at),
+            )
+            conn.execute(
+                "INSERT INTO members"
+                " (team_id, name, role, session_id, cwd, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    cur.lastrowid,
+                    lead_name,
+                    MemberRole.LEAD,
+                    lead_session_id,
+                    lead_cwd,
+                    created_at,
+                ),
+            )

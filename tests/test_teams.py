@@ -1,0 +1,114 @@
+import sqlite3
+from pathlib import Path
+
+from tests.conftest import Verp
+
+
+def _db(verp: Verp) -> sqlite3.Connection:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    conn = sqlite3.connect(work.parent / "data" / "verp.db")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def test_team_new_creates_lead_project_and_member(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    result = verp("team", "new", "platform", "origin")
+    assert result.returncode == 0, result.stderr
+    assert "created team 'platform' with lead platform/lead" in result.stdout
+
+    lead_dir = work / "platform" / "_"
+    where = verp("where", cwd=lead_dir / "origin")
+    assert "project:  platform/_" in where.stdout
+    assert "branch:   platform/_" in where.stdout
+
+    with _db(verp) as conn:
+        team = conn.execute("SELECT * FROM teams").fetchone()
+        assert team["name"] == "platform"
+        assert team["parent_team_id"] is None
+        assert team["root_dir"] == str(work.resolve())
+        member = conn.execute("SELECT * FROM members").fetchone()
+        assert member["team_id"] == team["id"]
+        assert member["name"] == "lead"
+        assert member["role"] == "lead"
+        assert member["cwd"] == str(lead_dir.resolve())
+        assert len(member["session_id"]) == 36
+
+
+def test_member_projects_sit_beside_lead(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("team", "new", "platform").returncode == 0
+    # A member project created from the team folder joins the same tree.
+    result = verp("new", "docs", cwd=work / "platform")
+    assert result.returncode == 0, result.stderr
+    where = verp("where", cwd=work / "platform" / "docs")
+    assert "project:  platform/docs" in where.stdout
+
+
+def test_team_new_with_root(verp: Verp, tmp_path: Path) -> None:
+    root = tmp_path / "elsewhere"
+    root.mkdir()
+    assert verp("team", "new", "platform", "--root", str(root)).returncode == 0
+    assert (root / "platform" / "_").is_dir()
+
+
+def test_team_name_rules(verp: Verp) -> None:
+    for bad in ["a/b", "_x", ".."]:
+        result = verp("team", "new", bad)
+        assert result.returncode == 1
+        assert "invalid team name" in result.stderr
+
+
+def test_team_names_are_unique(verp: Verp, tmp_path: Path) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    root = tmp_path / "elsewhere"
+    root.mkdir()
+    result = verp("team", "new", "platform", "--root", str(root))
+    assert result.returncode == 1
+    assert "already exists" in result.stderr
+    assert not (root / "platform").exists()
+
+
+def test_team_root_inside_nested_tree(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("new", "hello/world").returncode == 0
+    result = verp("team", "new", "platform", cwd=work / "hello")
+    assert result.returncode == 1
+    assert "use that root" in result.stderr
+    assert not (work / "hello" / "platform").exists()
+
+
+def test_team_list_and_tree(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("team", "list").stdout.strip() == "no teams"
+    assert verp("team", "new", "platform").returncode == 0
+    assert verp("team", "new", "infra").returncode == 0
+
+    listing = verp("team", "list").stdout.splitlines()
+    assert [l.split()[0] for l in listing] == ["infra", "platform"]
+    assert "1 member" in listing[0]
+
+    tree = [l for l in verp("team", "tree").stdout.splitlines() if l.strip()]
+    root = str(work.resolve())
+    assert tree == [
+        root,
+        "  infra/",
+        "    ★ lead  stopped",
+        root,
+        "  platform/",
+        "    ★ lead  stopped",
+    ]
+
+
+def test_one_lead_per_team(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    with _db(verp) as conn:
+        try:
+            conn.execute(
+                "INSERT INTO members (team_id, name, role, session_id, cwd,"
+                " created_at) VALUES (1, 'other', 'lead', 'x', '/', 0)"
+            )
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("second lead was allowed")
