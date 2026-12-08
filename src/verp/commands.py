@@ -133,35 +133,57 @@ def project_root(project_info: ProjectInfo) -> Path:
     return Path(project_info.path).parents[depth - 1]
 
 
+def project_folders(project_info: ProjectInfo) -> list[Path]:
+    """Directories inside a project's nested name.
+
+    eg. `a/b/c` rooted at `/r` has folders `/r/a` and `/r/a/b`. Flat projects
+    have none.
+    """
+    folders = []
+    folder = project_root(project_info)
+    for segment in project_info.name.split("/")[:-1]:
+        folder = folder / segment
+        folders.append(folder)
+    return folders
+
+
 def resolve_new_project(typed: str, cwd: Path) -> tuple[str, Path] | str:
     """Resolve `verp new <typed>` run in `cwd` to (name, project_dir).
 
-    Nested names stay consistent with existing projects: the name is relative
-    to the closest existing project root at or above `cwd`, so running
-    `verp new friend` in `/a/hello` next to `hello/world` gives `hello/friend`.
-    Creating a project across an existing root below `cwd` is an error
-    (returned as a message), since the same directory would then hold
-    projects named relative to two different roots.
+    Nested names stay consistent with existing projects:
+    - Inside a folder of an existing nested project, the name is relative to
+      that project's root, so `verp new friend` in `/a/hello` next to
+      `hello/world` gives `hello/friend`. Otherwise it's relative to `cwd`.
+    - The new project's folders must not be another project's root, since
+      that directory would then hold projects named relative to two
+      different roots. This is returned as an error message.
     """
     project_dir = (cwd / typed).resolve()
-    roots: dict[Path, list[str]] = {}
-    for info in all_project_infos():
-        roots.setdefault(project_root(info), []).append(info.name)
-
-    for root, names in sorted(roots.items()):
-        if root != cwd and root.is_relative_to(cwd):
-            if project_dir.parent.is_relative_to(root):
-                rel = project_dir.relative_to(root)
-                return (
-                    f"{root} already has projects named relative to it"
-                    f" ({', '.join(sorted(names))}); run `verp new {rel}`"
-                    f" from {root} instead"
-                )
-
+    infos = all_project_infos()
+    folder_roots = {
+        folder: project_root(info)
+        for info in infos
+        for folder in project_folders(info)
+    }
     root = next(
-        (p for p in [cwd, *cwd.parents] if p in roots),
+        (folder_roots[p] for p in [cwd, *cwd.parents] if p in folder_roots),
         cwd,
     )
+
+    roots: dict[Path, list[str]] = {}
+    for info in infos:
+        roots.setdefault(project_root(info), []).append(info.name)
+    for folder in project_dir.parents:
+        if folder == root or not folder.is_relative_to(root):
+            break
+        if folder in roots:
+            rel = project_dir.relative_to(folder)
+            return (
+                f"{folder} already has projects named relative to it"
+                f" ({', '.join(sorted(roots[folder]))}); run `verp new {rel}`"
+                f" from {folder} instead"
+            )
+
     return str(project_dir.relative_to(root)), project_dir
 
 

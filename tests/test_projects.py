@@ -119,11 +119,19 @@ def test_no_new_project_across_existing_root(verp: Verp) -> None:
     assert not (work / "hello" / "world").exists()
 
 
-def test_closest_root_wins(verp: Verp) -> None:
+def test_flat_projects_in_nested_dirs(verp: Verp) -> None:
     work: Path = verp.work  # type: ignore[attr-defined]
-    (work / "b").mkdir()
-    assert verp("new", "x", cwd=work / "b").returncode == 0
-    assert verp("new", "a").returncode == 0  # makes `work` a root too
-    assert verp("new", "y", cwd=work / "b").returncode == 0
-    where = verp("where", cwd=work / "b" / "y")
-    assert "project:  y" in where.stdout
+    (work / "sub").mkdir()
+    assert verp("new", "foo").returncode == 0
+    assert verp("new", "bar", cwd=work / "sub").returncode == 0
+    where = verp("where", cwd=work / "sub" / "bar")
+    assert "project:  bar" in where.stdout
+
+
+def test_name_relative_to_root_from_deeper_folder(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("new", "a/b/c", "origin").returncode == 0
+    result = verp("new", "d", cwd=work / "a" / "b")
+    assert result.returncode == 0, result.stderr
+    where = verp("where", cwd=work / "a" / "b" / "d")
+    assert "project:  a/b/d" in where.stdout
