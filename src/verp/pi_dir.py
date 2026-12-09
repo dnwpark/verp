@@ -69,8 +69,7 @@ def _migrate_to_v7(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_to_v8(conn: sqlite3.Connection) -> None:
-    # Redeploy updated verp.ts (session ID from getSessionId(), not the
-    # <timestamp>_<id> file name; ephemeral sessions are tracked too).
+    # Redeploy updated verp.ts (session IDs from getSessionId()).
     src = _PI_PACKAGE_DIR / "verp.ts"
     dest = DATA_DIR / "pi-extension.ts"
     shutil.copy2(src, dest)
