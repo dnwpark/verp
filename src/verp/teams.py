@@ -1,5 +1,6 @@
 """Teams of agents: `verp team` and `verp member` commands."""
 
+import json
 import os
 import uuid
 from pathlib import Path
@@ -16,9 +17,12 @@ from verp.db import (
     MemberInfo,
     MemberRole,
     TeamInfo,
+    add_member,
     add_team,
     all_members,
     all_teams,
+    delete_member,
+    get_agents_by_prefix,
     get_all_agents,
     remove_agent,
 )
@@ -240,3 +244,131 @@ def cmd_member_resume(address: str) -> int:
     # it if the member was never started.
     os.chdir(cwd)
     return cmd_pi(["--session-id", member.session_id])
+
+
+def _check_new_member(team_path: str, name: str) -> TeamInfo | None:
+    """The team to add member `name` to, or None after reporting why not."""
+    team = find_team(team_path)
+    if team is None:
+        err(f"no team '{team_path}'")
+        return None
+    problem = team_name_error(name)
+    if problem is not None:
+        err(f"invalid member name '{name}': {problem}")
+        return None
+    if any(m.team_id == team.id and m.name == name for m in all_members()):
+        err(f"'{team_path}/{name}' already exists")
+        return None
+    return team
+
+
+def _member_with_session(session_id: str) -> str | None:
+    """Address of the member on `session_id`, if any."""
+    paths = team_paths(all_teams())
+    return next(
+        (
+            f"{paths[m.team_id]}/{m.name}"
+            for m in all_members()
+            if m.session_id == session_id
+        ),
+        None,
+    )
+
+
+def cmd_team_attach(team_path: str, agent_prefix: str, name: str) -> int:
+    agents = get_agents_by_prefix(agent_prefix)
+    if not agents:
+        err(f"no agent '{agent_prefix}'")
+        return 1
+    if len(agents) > 1:
+        err(f"'{agent_prefix}' matches {len(agents)} agents")
+        return 1
+    agent = agents[0]
+    if agent.ephemeral:
+        err("this session isn't saved, so it can't join a team")
+        return 1
+    existing = _member_with_session(agent.session_id)
+    if existing is not None:
+        err(f"this session is already {existing}")
+        return 1
+    team = _check_new_member(team_path, name)
+    if team is None:
+        return 1
+    add_member(
+        team_id=team.id,
+        name=name,
+        role=MemberRole.MEMBER,
+        session_id=agent.session_id,
+        cwd=agent.directory,
+        created_at=now_ms(),
+    )
+    print(f"attached {agent.session_id[:8]} as {team_path}/{name}")
+    return 0
+
+
+def pi_sessions_dir() -> Path:
+    if "PI_CODING_AGENT_SESSION_DIR" in os.environ:
+        return Path(os.environ["PI_CODING_AGENT_SESSION_DIR"])
+    agent_dir = os.environ.get("PI_CODING_AGENT_DIR")
+    if agent_dir:
+        return Path(agent_dir) / "sessions"
+    return Path.home() / ".pi" / "agent" / "sessions"
+
+
+def find_session(id_prefix: str) -> tuple[str, str] | str:
+    """(session id, cwd) of the saved pi session matching `id_prefix`, or
+    an error message.
+
+    Session files are `<sessions dir>/<cwd>/<timestamp>_<id>.jsonl`, and
+    their first line is a header with the session's `id` and `cwd`.
+    """
+    matches = sorted(pi_sessions_dir().glob(f"*/*_{id_prefix}*.jsonl"))
+    if not matches:
+        return f"no saved pi session '{id_prefix}'"
+    if len(matches) > 1:
+        return f"'{id_prefix}' matches {len(matches)} sessions"
+    try:
+        with matches[0].open() as f:
+            header = json.loads(f.readline())
+        return str(header["id"]), str(header["cwd"])
+    except (OSError, ValueError, KeyError):
+        return f"can't read session header in {matches[0]}"
+
+
+def cmd_member_new(team_path: str, session_prefix: str, name: str) -> int:
+    found = find_session(session_prefix)
+    if isinstance(found, str):
+        err(found)
+        return 1
+    session_id, cwd = found
+    existing = _member_with_session(session_id)
+    if existing is not None:
+        err(f"this session is already {existing}")
+        return 1
+    team = _check_new_member(team_path, name)
+    if team is None:
+        return 1
+    add_member(
+        team_id=team.id,
+        name=name,
+        role=MemberRole.MEMBER,
+        session_id=session_id,
+        cwd=cwd,
+        created_at=now_ms(),
+    )
+    print(f"added {session_id[:8]} as {team_path}/{name}")
+    return 0
+
+
+def cmd_team_detach(address: str) -> int:
+    found = find_member(address)
+    if found is None:
+        err(f"no member '{address}'")
+        return 1
+    _, member = found
+    if member.role == MemberRole.LEAD:
+        err("leads can't be detached")
+        return 1
+    delete_member(member.id)
+    print(f"detached {address}")
+    return 0

@@ -70,10 +70,11 @@ class AgentInfo:
     terminal: TerminalInfo | None = None
     agent_type: AgentKind = AgentKind.PI
     pinned: bool = False
+    ephemeral: bool = False
 
 
 _VERSIONS_DIR = Path(__file__).parent / "_versions"
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 
 
 def _db_path(data_dir: Path) -> Path:
@@ -294,6 +295,13 @@ def _migrate_to_v25(conn: sqlite3.Connection, data_dir: Path) -> None:
     )
 
 
+def _migrate_to_v26(conn: sqlite3.Connection, data_dir: Path) -> None:
+    # Sessions started with --no-session, which can't be resumed.
+    conn.execute(
+        "ALTER TABLE agents ADD COLUMN ephemeral INTEGER NOT NULL DEFAULT 0"
+    )
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -320,6 +328,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     23: _migrate_to_v23,
     24: _migrate_to_v24,
     25: _migrate_to_v25,
+    26: _migrate_to_v26,
 }
 
 
@@ -682,7 +691,7 @@ def _terminal_from_row(row: sqlite3.Row) -> TerminalInfo | None:
 
 _AGENT_COLUMNS = (
     "SELECT session_id, directory, status, tool, updated_at, verp_pid,"
-    "       terminal_app, terminal_data, agent_type, pinned"
+    "       terminal_app, terminal_data, agent_type, pinned, ephemeral"
     " FROM agents"
 )
 
@@ -702,6 +711,7 @@ def _agent_info_from_row(row: sqlite3.Row) -> AgentInfo:
         terminal=_terminal_from_row(row),
         agent_type=agent_type,
         pinned=bool(row["pinned"]),
+        ephemeral=bool(row["ephemeral"]),
     )
 
 
@@ -711,6 +721,17 @@ def get_all_agents() -> list[AgentInfo]:
     with _db() as conn:
         rows = conn.execute(
             _AGENT_COLUMNS + " ORDER BY updated_at DESC"
+        ).fetchall()
+    return [_agent_info_from_row(row) for row in rows]
+
+
+def get_agents_by_prefix(prefix: str) -> list[AgentInfo]:
+    if not _db_path(DATA_DIR).exists():
+        return []
+    with _db() as conn:
+        rows = conn.execute(
+            _AGENT_COLUMNS + " WHERE session_id LIKE ?",
+            (prefix + "%",),
         ).fetchall()
     return [_agent_info_from_row(row) for row in rows]
 
@@ -823,3 +844,36 @@ def move_member_session(previous_session_id: str, session_id: str) -> bool:
         except sqlite3.IntegrityError:
             return False
     return cur.rowcount > 0
+
+
+def set_agent_ephemeral(session_id: str, ephemeral: bool) -> None:
+    with _db() as conn:
+        with conn:
+            conn.execute(
+                "UPDATE agents SET ephemeral = ? WHERE session_id = ?",
+                (int(ephemeral), session_id),
+            )
+
+
+def add_member(
+    team_id: int,
+    name: str,
+    role: MemberRole,
+    session_id: str,
+    cwd: str,
+    created_at: int,
+) -> None:
+    with _db() as conn:
+        with conn:
+            conn.execute(
+                "INSERT INTO members"
+                " (team_id, name, role, session_id, cwd, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (team_id, name, role, session_id, cwd, created_at),
+            )
+
+
+def delete_member(member_id: int) -> None:
+    with _db() as conn:
+        with conn:
+            conn.execute("DELETE FROM members WHERE id = ?", (member_id,))

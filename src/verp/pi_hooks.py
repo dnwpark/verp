@@ -4,6 +4,7 @@ from verp.db import (
     _verp_pid,
     has_agent_by_verp_pid,
     move_member_session,
+    set_agent_ephemeral,
     remove_agent,
     reset_agent_tool,
     set_agent_status,
@@ -16,6 +17,7 @@ def cmd_internal_hook_pi_session_start(
     directory: str,
     previous_session_id: str,
     reason: str,
+    ephemeral: bool,
     timestamp: int,
 ) -> int:
     """A session started: at startup, reload, or when the process replaced
@@ -35,6 +37,7 @@ def cmd_internal_hook_pi_session_start(
             AgentKind.PI,
             only_if_new=True,
         )
+        set_agent_ephemeral(session_id, ephemeral)
     return 0
 
 

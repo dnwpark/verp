@@ -33,7 +33,10 @@ from verp.paths import DATA_DIR
 from verp.project import init_project
 from verp.pi_terminal import cmd_pi
 from verp.teams import (
+    cmd_member_new,
     cmd_member_resume,
+    cmd_team_attach,
+    cmd_team_detach,
     cmd_team_list,
     cmd_team_new,
     cmd_team_tree,
@@ -188,11 +191,29 @@ def main() -> None:
     p_team_new.add_argument(
         "--root", help="directory for the team's projects (default: cwd)"
     )
+    p_team_attach = team_sub.add_parser(
+        "attach", help="add a running agent to a team"
+    )
+    p_team_attach.add_argument("team", help="team path, eg. platform")
+    p_team_attach.add_argument("agent", help="agent session ID prefix")
+    p_team_attach.add_argument("--name", required=True, help="member name")
+    p_team_detach = team_sub.add_parser(
+        "detach", help="take a member out of its team"
+    )
+    p_team_detach.add_argument("member", help="<team path>/<member>")
     team_sub.add_parser("list", help="list teams")
     team_sub.add_parser("tree", help="show teams and their members")
 
     p_member = sub.add_parser("member", help="manage team members")
     member_sub = p_member.add_subparsers(dest="member_command", required=True)
+    p_member_new = member_sub.add_parser(
+        "new", help="add a saved pi session to a team"
+    )
+    p_member_new.add_argument("team", help="team path, eg. platform")
+    p_member_new.add_argument(
+        "--session", required=True, help="pi session ID or prefix"
+    )
+    p_member_new.add_argument("--name", required=True, help="member name")
     p_member_resume = member_sub.add_parser(
         "resume", help="start a member's pi session in this terminal"
     )
@@ -208,6 +229,7 @@ def main() -> None:
     p_pi_hook_session_start.add_argument("directory")
     p_pi_hook_session_start.add_argument("previous_session_id")
     p_pi_hook_session_start.add_argument("reason")
+    p_pi_hook_session_start.add_argument("--ephemeral", action="store_true")
     p_pi_hook_session_start.add_argument("timestamp", type=int)
     p_pi_hook_session_end = pi_sub.add_parser("hook_session_end")
     p_pi_hook_session_end.add_argument("session_id")
@@ -290,12 +312,18 @@ def main() -> None:
     elif args.command == "team":
         if args.team_command == "new":
             sys.exit(cmd_team_new(args.name, args.repos, args.root))
+        elif args.team_command == "attach":
+            sys.exit(cmd_team_attach(args.team, args.agent, args.name))
+        elif args.team_command == "detach":
+            sys.exit(cmd_team_detach(args.member))
         elif args.team_command == "list":
             sys.exit(cmd_team_list())
         elif args.team_command == "tree":
             sys.exit(cmd_team_tree())
     elif args.command == "member":
-        if args.member_command == "resume":
+        if args.member_command == "new":
+            sys.exit(cmd_member_new(args.team, args.session, args.name))
+        elif args.member_command == "resume":
             sys.exit(cmd_member_resume(args.member))
     elif args.command == "pi":
         sys.exit(cmd_pi(args.args))
@@ -307,6 +335,7 @@ def main() -> None:
                     args.directory,
                     args.previous_session_id,
                     args.reason,
+                    args.ephemeral,
                     args.timestamp,
                 )
             )

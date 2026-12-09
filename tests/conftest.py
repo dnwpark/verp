@@ -35,12 +35,15 @@ def verp(tmp_path: Path) -> Verp:
     git("clone", "-q", "--bare", "src", "origin.git")
 
     def run(
-        *args: str, cwd: Path = work, input: str | None = None
+        *args: str,
+        cwd: Path = work,
+        input: str | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, "-c", "from verp.cli import main; main()", *args],
             cwd=cwd,
-            env=env,
+            env={**env, **(extra_env or {})},
             input=input,
             capture_output=True,
             text=True,
