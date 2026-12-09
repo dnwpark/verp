@@ -147,6 +147,18 @@ Press `Ctrl+\` in any `verp pi` session to focus a running monitor window. From 
 
 \* kitty requires `allow_remote_control yes` in kitty.conf for per-window focus. verp adds this automatically the first time it runs inside kitty.
 
+### Teams
+
+Teams group pi agents under a lead. This is a work in progress.
+
+```bash
+verp team new <name> [repos...]   # Create a team with a lead project <name>/_
+verp team list                    # List teams
+verp team tree                    # Show teams and their members
+```
+
+A team's projects live in a folder named after the team. The lead works in `<name>/_` and other members get their own projects beside it.
+
 ---
 
 ## Architecture Notes
@@ -156,7 +168,7 @@ Press `Ctrl+\` in any `verp pi` session to focus a running monitor window. From 
 ### Data storage
 
 All persistent state lives in `DATA_DIR` (`~/.local/share/verp/`):
-- `verp.db` — SQLite database with `projects`, `agents`, and `config` tables, in WAL mode (with `verp.db-wal` and `verp.db-shm` alongside it)
+- `verp.db` — SQLite database with `projects`, `agents`, `teams`, `members`, and `config` tables, in WAL mode (with `verp.db-wal` and `verp.db-shm` alongside it)
 - `repos/` — Git clones used as worktree sources; not bare — bare clones do not set up `refs/remotes/origin/HEAD`, which is needed to identify the primary branch. Treated as mirrors: `verp pull` resets them to `origin/<primary>`, discarding any local changes
 - `pi-extension.ts` — pi extension deployed from `src/verp/_pi/verp.ts`; loaded by `verp pi` via `--extension`
 - `kitty/verp.conf` — kitty remote control config, included from `kitty.conf` when running in kitty
@@ -178,6 +190,7 @@ All persistent state lives in `DATA_DIR` (`~/.local/share/verp/`):
 | `src/verp/pi_dir.py` | Managed `pi-extension.ts` versioning and deployment |
 | `src/verp/pi_hooks.py` | pi lifecycle hook handlers (`cmd_internal_hook_pi_*`) |
 | `src/verp/pi_terminal.py` | Subprocess launcher and `cmd_pi` |
+| `src/verp/teams.py` | `verp team` commands and team path helpers |
 | `src/verp/agent_launch.py` | Launch helpers for `verp pi` (`agent_env`, `get_project_system_prompt`) |
 | `src/verp/status.py` | Rich-formatted git status display |
 | `src/verp/project.py` | Project migration logic for config updates |

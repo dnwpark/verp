@@ -42,6 +42,7 @@ When adding or removing anything stored in `DATA_DIR`, update the Data section i
 - `src/verp/project.py` — per-project migration logic
 - `src/verp/status.py` — rich-formatted git status display
 - `src/verp/pi_terminal.py` — subprocess launcher and `cmd_pi`
+- `src/verp/teams.py` — `verp team` commands (`cmd_team_*`) and team path helpers
 - `src/verp/time.py` — time utilities (`now_ms()`)
 
 ## Data
@@ -68,6 +69,15 @@ Names can be nested with `/` (eg. `platform/auth`); the branch is `<prefix><name
 - **No roots inside folders:** a new project's folders must not be another project's root (flat or nested), eg. `verp new hello/world` from `my_dir` fails if a project was created from `my_dir/hello`.
 - **Other checks:** no empty, `.` / `..` or `_`-prefixed segments (`_` is reserved for verp); the branch must pass `git check-ref-format`; no project inside another project.
 - Projects are looked up by path (`project_name_at`), never by directory basename.
+
+## Teams
+
+Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one lead and any number of members; teams can have subteams.
+
+- `teams` — name, parent team, and `root_dir` (the directory the team's project names are relative to). Top-level names are unique across roots.
+- `members` — a persistent seat on a team: name, `role` (`lead` / `member`, one lead per team), `session_id` (its current pi session) and `cwd`. A member is running when an agent row has its `session_id`; "stopped" is never stored.
+- `verp team new <name>` creates the team, its lead project `<name>/_` (reserved `_` segment, via `new_project`) and the lead member `lead` with a fresh session ID.
+- Members are addressed as `<team path>/<member>`, eg. `platform/lead`.
 
 ## Hook integration
 
