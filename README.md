@@ -122,6 +122,7 @@ The Teams view shows each team with its members and subteams. Leads are marked w
 | `↑` / `↓` | Navigate rows |
 | `Enter` | Focus the selected agent's terminal window |
 | `Esc` | Deselect |
+| `a` | Attach the selected agent to a team, typed as `<team>/<name>` (Agents view) |
 | `p` | Toggle pause/unpause on selected agent (Agents view) |
 | `P` | Toggle pin/unpin on selected agent (Agents view) |
 | `Delete` | Clear selected agent entry, see `verp agent clear` (Agents view) |
