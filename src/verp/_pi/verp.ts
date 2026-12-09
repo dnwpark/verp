@@ -25,9 +25,6 @@ export default function (pi: ExtensionAPI) {
     } catch {}
   }
 
-  // The <id> of the session file <timestamp>_<id>.jsonl, as taken by
-  // `pi --session <id>` and `--session-id <id>`. Ephemeral sessions
-  // (--no-session) have an in-memory ID.
   function sessionId(ctx: {
     sessionManager: { getSessionId(): string };
   }): string {
