@@ -44,7 +44,10 @@ export default function (pi: ExtensionAPI) {
     const previous = event.previousSessionFile
       ? sessionIdFromFile(event.previousSessionFile)
       : "";
-    if (id) hook("hook_session_start", id, ctx.cwd, previous, event.reason);
+    const flags = ctx.sessionManager.getSessionFile() ? [] : ["--ephemeral"];
+    if (id) {
+      hook("hook_session_start", ...flags, id, ctx.cwd, previous, event.reason);
+    }
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {

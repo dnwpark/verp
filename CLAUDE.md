@@ -79,6 +79,7 @@ Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one
 - `verp team new <name>` creates the team, its lead project `<name>/_` (reserved `_` segment, via `new_project`) and the lead member `lead` with a fresh session ID.
 - Members are addressed as `<team path>/<member>`, eg. `platform/lead`.
 - `verp member resume <team>/<name>` runs `verp pi --session-id <id>` in the member's cwd. `--session-id` opens that session or creates it if it was never started. It refuses a member whose agent's `verp_pid` is alive; rows left by a dead `verp pi` are removed.
+- `verp team attach` adds a running agent as a member (by session ID prefix), and `verp member new --session` adds a saved session by finding `<sessions dir>/*/*_<id>.jsonl` and reading `cwd` from its header line. Both refuse sessions that are already members. Attach refuses ephemeral agents (`agents.ephemeral`, from `--no-session`). `verp team detach` deletes the member row; leads can't be detached.
 - `hook_session_start` runs on every session start and registers the agent as `waiting_prompt` if it has no row yet, so an idle member shows as running.
 - When a process replaces its session (`/new`, `/resume`, fork), `hook_session_start` moves the member on the previous session ID to the new one (`move_member_session`). The extension reads the previous ID from `previousSessionFile` (`<timestamp>_<id>.jsonl`).
 

@@ -1,4 +1,6 @@
+import json
 import sqlite3
+import subprocess
 from pathlib import Path
 
 from tests.conftest import Verp
@@ -205,3 +207,119 @@ def test_member_resume_clears_stale_agent(verp: Verp) -> None:
     assert "no longer exists" in result.stderr
     with _db(verp) as conn:
         assert conn.execute("SELECT count(*) FROM agents").fetchone()[0] == 0
+
+
+def _start(verp: Verp, session_id: str, *flags: str) -> None:
+    hook = verp(
+        "_pi",
+        "hook_session_start",
+        *flags,
+        session_id,
+        "/w/x",
+        "",
+        "startup",
+        "0",
+    )
+    assert hook.returncode == 0, hook.stderr
+
+
+def _members(verp: Verp) -> list[tuple[str, str, str, str]]:
+    with _db(verp) as conn:
+        return [
+            (
+                str(r["name"]),
+                str(r["role"]),
+                str(r["session_id"]),
+                str(r["cwd"]),
+            )
+            for r in conn.execute("SELECT * FROM members ORDER BY id")
+        ]
+
+
+def test_attach_and_detach(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    _start(verp, "abc12345-0000")
+    result = verp("team", "attach", "platform", "abc123", "--name", "docs")
+    assert result.returncode == 0, result.stderr
+    assert "attached abc12345 as platform/docs" in result.stdout
+    assert _members(verp)[1] == ("docs", "member", "abc12345-0000", "/w/x")
+    assert "docs  waiting_prompt" in verp("team", "tree").stdout
+
+    result = verp("team", "detach", "platform/docs")
+    assert result.returncode == 0
+    assert len(_members(verp)) == 1
+    # The name can be reused.
+    assert (
+        verp("team", "attach", "platform", "abc", "--name", "docs").returncode
+        == 0
+    )
+
+
+def test_attach_errors(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    _start(verp, "abc-1")
+    _start(verp, "eph-1", "--ephemeral")
+
+    def attach(*args: str) -> str:
+        result = verp("team", "attach", *args)
+        assert result.returncode == 1
+        return result.stderr
+
+    assert "no team 'nope'" in attach("nope", "abc", "--name", "x")
+    assert "no agent 'zzz'" in attach("platform", "zzz", "--name", "x")
+    assert "matches 2 agents" in attach("platform", "", "--name", "x")
+    assert "isn't saved" in attach("platform", "eph", "--name", "x")
+    assert "already exists" in attach("platform", "abc", "--name", "lead")
+    assert "invalid member name" in attach("platform", "abc", "--name", "_x")
+    lead = _members(verp)[0][2]
+    _start(verp, lead)
+    assert "already platform/lead" in attach(
+        "platform", lead[:8], "--name", "x"
+    )
+
+
+def test_leads_cant_be_detached(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    result = verp("team", "detach", "platform/lead")
+    assert result.returncode == 1
+    assert "leads can't be detached" in result.stderr
+    assert verp("team", "detach", "platform/nobody").returncode == 1
+
+
+def _write_session(sessions: Path, session_id: str, cwd: str) -> None:
+    folder = sessions / "--w-x--"
+    folder.mkdir(parents=True, exist_ok=True)
+    header = {"type": "session", "version": 3, "id": session_id, "cwd": cwd}
+    (folder / f"2026-01-01T00-00-00-000Z_{session_id}.jsonl").write_text(
+        json.dumps(header) + "\n"
+    )
+
+
+def test_member_new_from_saved_session(verp: Verp, tmp_path: Path) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    sessions = tmp_path / "sessions"
+    _write_session(sessions, "0199aaaa-1111", "/w/docs")
+    _write_session(sessions, "0199bbbb-2222", "/w/other")
+    env = {"PI_CODING_AGENT_SESSION_DIR": str(sessions)}
+
+    def member_new(
+        prefix: str, name: str
+    ) -> "subprocess.CompletedProcess[str]":
+        return verp(
+            "member",
+            "new",
+            "platform",
+            "--session",
+            prefix,
+            "--name",
+            name,
+            extra_env=env,
+        )
+
+    result = member_new("0199aaaa", "docs")
+    assert result.returncode == 0, result.stderr
+    assert _members(verp)[1] == ("docs", "member", "0199aaaa-1111", "/w/docs")
+
+    assert "matches 2 sessions" in member_new("0199", "x").stderr
+    assert "no saved pi session" in member_new("ffff", "x").stderr
+    assert "already platform/docs" in member_new("0199aaaa", "x").stderr

@@ -160,8 +160,13 @@ Teams group pi agents under a lead. This is a work in progress.
 verp team new <name> [repos...]   # Create a team with a lead project <name>/_
 verp team list                    # List teams
 verp team tree                    # Show teams and their members
+verp team attach <team> <agent> --name <name>         # Add a running agent to a team
+verp member new <team> --session <id> --name <name>   # Add a saved pi session to a team
+verp team detach <team>/<name>                        # Take a member out of its team
 verp member resume <team>/<name>  # Start a member's pi session in this terminal
 ```
+
+Sessions started with `--no-session` can't join a team because they can't be resumed.
 
 A team's projects live in a folder named after the team. The lead works in `<name>/_` and other members get their own projects beside it.
 

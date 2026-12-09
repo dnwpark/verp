@@ -65,6 +65,7 @@ def test_migrate_from_zero(data_dir: Path) -> None:
             ("terminal_data", "TEXT", False),
             ("agent_type", "TEXT", True),
             ("pinned", "INTEGER", True),
+            ("ephemeral", "INTEGER", True),
         ]
         assert _pk(conn, "agents") == {"session_id"}
 
