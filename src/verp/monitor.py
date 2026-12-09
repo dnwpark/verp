@@ -18,14 +18,19 @@ from verp.paths import DATA_DIR
 from verp.db import (
     AgentInfo,
     AgentStatus,
+    MemberInfo,
+    MemberRole,
+    TeamInfo,
     TerminalInfo,
+    all_members,
+    all_teams,
     clear_agent_by_prefix,
     get_all_agents,
-    is_project_dir,
     set_agent_status_by_session,
     toggle_agent_pin,
 )
 from verp.focus import focus_by_tty, pid_to_tty
+from verp.teams import team_paths
 
 _LOCK_FILE = DATA_DIR / "monitor.pid"
 
@@ -98,11 +103,65 @@ def _format_directory(directory: str) -> list[tuple[str, str]]:
     return result
 
 
+@dataclass
+class TeamRow:
+    team: TeamInfo
+    depth: int
+
+
+@dataclass
+class MemberRow:
+    member: MemberInfo
+    agent: AgentInfo | None
+    depth: int
+
+
+def team_tree_rows(
+    teams: list[TeamInfo],
+    members: list[MemberInfo],
+    agents: list[AgentInfo],
+) -> list[TeamRow | MemberRow]:
+    """Teams view rows: each team, then its members (lead first), then its
+    subteams."""
+    by_session = {a.session_id: a for a in agents}
+    rows: list[TeamRow | MemberRow] = []
+
+    def add(team: TeamInfo, depth: int) -> None:
+        rows.append(TeamRow(team, depth))
+        for member in sorted(
+            (m for m in members if m.team_id == team.id),
+            key=lambda m: (m.role != MemberRole.LEAD, m.name),
+        ):
+            rows.append(
+                MemberRow(member, by_session.get(member.session_id), depth + 1)
+            )
+        for child in sorted(
+            (t for t in teams if t.parent_team_id == team.id),
+            key=lambda t: t.name,
+        ):
+            add(child, depth + 1)
+
+    for team in sorted(
+        (t for t in teams if t.parent_team_id is None), key=lambda t: t.name
+    ):
+        add(team, 0)
+    return rows
+
+
 class AgentMonitor:
     def __init__(self) -> None:
         self._agents: list[AgentInfo] = []
+        self._member_addresses: dict[str, str] = {}
+        self._team_rows: list[TeamRow | MemberRow] = []
+        self._view = "agents"
         self._selected: int | None = None
         self._app: Application[None] = self._build_app()
+
+    def _selectable(self) -> list[AgentInfo] | list[MemberRow]:
+        """Rows the selection moves over in the current view."""
+        if self._view == "teams":
+            return [r for r in self._team_rows if isinstance(r, MemberRow)]
+        return self._agents
 
     def _sorted_agents(self, agents: list[AgentInfo]) -> list[AgentInfo]:
         return sorted(agents, key=lambda a: (not a.pinned, a.directory))
@@ -125,6 +184,13 @@ class AgentMonitor:
 
         dir_w = max(len(r[2]) for r in rows)
         status_w = max(len(r[3]) for r in rows)
+        team_w = max(
+            (
+                len(self._member_addresses.get(a.session_id, ""))
+                for a in self._agents
+            ),
+            default=0,
+        )
 
         for i, (agent, dir_parts, dir_text, status_str) in enumerate(rows):
             sel = self._selected is not None and i == self._selected
@@ -134,10 +200,14 @@ class AgentMonitor:
             prefix = AGENT_KIND_PREFIX.get(
                 agent.agent_type, str(agent.agent_type)
             )
-            sid_short = agent.session_id.split("_", 1)[-1][:8]
-            sid_label = f"{prefix}-{sid_short}"
+            sid_label = f"{prefix}-{agent.session_id[:8]}"
             id_style = row + "bold" if agent.pinned else row
             result.append((id_style, f"  {sid_label}  ", handler))
+
+            if team_w:
+                address = self._member_addresses.get(agent.session_id, "")
+                result.append((row + "fg:ansicyan", address, handler))
+                result.append((row, " " * (team_w - len(address) + 2), handler))
 
             dir_bold = "bold " if agent.pinned else ""
             for style, text in dir_parts:
@@ -162,13 +232,95 @@ class AgentMonitor:
 
         return result
 
+    def _render_teams(self) -> StyleAndTextTuples:
+        result: StyleAndTextTuples = []
+        if not self._team_rows:
+            result.append(("fg:grey", "  no teams\n"))
+            return result
+
+        def directory(r: MemberRow) -> str:
+            return r.agent.directory if r.agent else r.member.cwd
+
+        def status(r: MemberRow) -> str:
+            if r.agent is None:
+                return "stopped"
+            if r.agent.tool:
+                return f"{r.agent.status} ({r.agent.tool})"
+            return r.agent.status
+
+        member_rows = [r for r in self._team_rows if isinstance(r, MemberRow)]
+        name_w = max(
+            (2 * r.depth + 2 + len(r.member.name) for r in member_rows),
+            default=0,
+        )
+        dir_w = max(
+            (
+                sum(len(t) for _, t in _format_directory(directory(r)))
+                for r in member_rows
+            ),
+            default=0,
+        )
+        status_w = max((len(status(r)) for r in member_rows), default=0)
+
+        index = 0
+        for r in self._team_rows:
+            if isinstance(r, TeamRow):
+                indent = "  " * r.depth
+                result.append(("bold", f"  {indent}{r.team.name}/"))
+                if r.depth == 0:
+                    result.append(("fg:grey", f"  {r.team.root_dir}"))
+                result.append(("", "\n"))
+                continue
+
+            sel = self._selected is not None and index == self._selected
+            row = "reverse " if sel else ""
+            handler = self._row_mouse_handler(index)
+            index += 1
+            stopped = r.agent is None
+            dim = "fg:grey " if stopped else ""
+
+            mark = "★ " if r.member.role == MemberRole.LEAD else "  "
+            name = f"{'  ' * r.depth}{mark}{r.member.name}"
+            result.append((row + dim, f"  {name}", handler))
+            result.append((row, " " * (name_w - len(name) + 2), handler))
+
+            dir_parts = _format_directory(directory(r))
+            for style, text in dir_parts:
+                result.append(
+                    (row + ("fg:grey" if stopped else style), text, handler)
+                )
+            dir_len = sum(len(t) for _, t in dir_parts)
+            result.append((row, " " * (dir_w - dir_len + 2), handler))
+
+            status_str = status(r)
+            status_style = (
+                "fg:grey"
+                if r.agent is None
+                else _STATUS_STYLE.get(r.agent.status, "")
+            )
+            result.append((row + status_style, status_str, handler))
+            if r.agent is not None:
+                result.append(
+                    (row, " " * (status_w - len(status_str) + 2), handler)
+                )
+                result.append(
+                    (row + "fg:grey", format_age(r.agent.updated_at), handler)
+                )
+            result.append(("", "\n"))
+        return result
+
+    def _render(self) -> StyleAndTextTuples:
+        if self._view == "teams":
+            return self._render_teams()
+        return self._render_table()
+
     def _row_mouse_handler(
         self, index: int
     ) -> "Callable[[MouseEvent], object]":
         def handler(event: MouseEvent) -> object:
             if event.event_type != MouseEventType.MOUSE_DOWN:
                 return NotImplemented
-            if 0 <= index < len(self._agents):
+            if 0 <= index < len(self._selectable()):
                 self._selected = index
                 return None
             return NotImplemented
@@ -176,33 +328,39 @@ class AgentMonitor:
         return handler
 
     def _render_status_bar(self) -> StyleAndTextTuples:
-        return [
-            (
-                "class:status-bar",
-                "  ↑↓ navigate   Enter focus   p pause/unpause   P pin/unpin   Del clear   q quit",
-            )
-        ]
+        if self._view == "teams":
+            keys = "  Tab agents   ↑↓ navigate   Enter focus   q quit"
+        else:
+            keys = "  Tab teams   ↑↓ navigate   Enter focus   p pause/unpause   P pin/unpin   Del clear   q quit"
+        return [("class:status-bar", keys)]
 
     def _build_app(self) -> "Application[None]":
         kb = KeyBindings()
 
         @kb.add("up")
         def _up(event: KeyPressEvent) -> None:
-            if not self._agents:
+            count = len(self._selectable())
+            if not count:
                 return
             if self._selected is None:
-                self._selected = len(self._agents) - 1
+                self._selected = count - 1
             else:
                 self._selected = max(0, self._selected - 1)
 
         @kb.add("down")
         def _down(event: KeyPressEvent) -> None:
-            if not self._agents:
+            count = len(self._selectable())
+            if not count:
                 return
             if self._selected is None:
                 self._selected = 0
             else:
-                self._selected = min(len(self._agents) - 1, self._selected + 1)
+                self._selected = min(count - 1, self._selected + 1)
+
+        @kb.add("tab")
+        def _switch_view(event: KeyPressEvent) -> None:
+            self._view = "teams" if self._view == "agents" else "agents"
+            self._selected = None
 
         @kb.add("escape")
         def _deselect(event: KeyPressEvent) -> None:
@@ -214,15 +372,18 @@ class AgentMonitor:
 
         @kb.add("p")
         def _pause(event: KeyPressEvent) -> None:
-            self._toggle_paused()
+            if self._view == "agents":
+                self._toggle_paused()
 
         @kb.add("P")
         def _pin(event: KeyPressEvent) -> None:
-            self._toggle_pin()
+            if self._view == "agents":
+                self._toggle_pin()
 
         @kb.add("delete")
         def _delete(event: KeyPressEvent) -> None:
-            self._clear_selected()
+            if self._view == "agents":
+                self._clear_selected()
 
         @kb.add("q")
         @kb.add("c-c")
@@ -234,7 +395,7 @@ class AgentMonitor:
                 [
                     Window(
                         content=FormattedTextControl(
-                            self._render_table, focusable=True
+                            self._render, focusable=True
                         )
                     ),
                     Window(
@@ -277,10 +438,12 @@ class AgentMonitor:
         toggle_agent_pin(agent.session_id)
 
     def _focus_selected(self) -> None:
-        if self._selected is None or self._selected >= len(self._agents):
+        selectable = self._selectable()
+        if self._selected is None or self._selected >= len(selectable):
             return
-        agent = self._agents[self._selected]
-        if agent.verp_pid is None:
+        selected = selectable[self._selected]
+        agent = selected.agent if isinstance(selected, MemberRow) else selected
+        if agent is None or agent.verp_pid is None:
             return
         tty = pid_to_tty(agent.verp_pid)
         if tty:
@@ -289,9 +452,17 @@ class AgentMonitor:
     async def _refresh_loop(self) -> None:
         while True:
             agents = self._sorted_agents(get_all_agents())
+            teams = all_teams()
+            members = all_members()
+            paths = team_paths(teams)
             self._agents = agents
+            self._member_addresses = {
+                m.session_id: f"{paths[m.team_id]}/{m.name}" for m in members
+            }
+            self._team_rows = team_tree_rows(teams, members, agents)
             if self._selected is not None:
-                self._selected = min(self._selected, max(0, len(agents) - 1))
+                count = len(self._selectable())
+                self._selected = min(self._selected, max(0, count - 1))
             self._app.invalidate()
             await asyncio.sleep(0.5)
 
