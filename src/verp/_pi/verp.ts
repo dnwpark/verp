@@ -36,16 +36,15 @@ export default function (pi: ExtensionAPI) {
     return basename(file, ".jsonl").split("_").slice(1).join("_");
   }
 
-  // `/new`, `/resume` and forks replace the session in the same process.
-  // verp moves a team member that had the previous session to the new one.
+  // Registers the agent as soon as pi starts, so an idle session shows as
+  // running. `/new`, `/resume` and forks replace the session in the same
+  // process; verp moves a team member on the previous session to the new one.
   pi.on("session_start", async (event, ctx) => {
     const id = sessionId(ctx);
     const previous = event.previousSessionFile
       ? sessionIdFromFile(event.previousSessionFile)
       : "";
-    if (id && previous && previous !== id) {
-      hook("hook_session_start", id, previous, event.reason);
-    }
+    if (id) hook("hook_session_start", id, ctx.cwd, previous, event.reason);
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {

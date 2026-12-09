@@ -550,8 +550,20 @@ def set_agent_status(
     status: AgentStatus,
     timestamp: int,
     agent_type: AgentKind,
+    only_if_new: bool = False,
 ) -> None:
-    """Create agent if needed and set status. Uses timestamp guard."""
+    """Create agent if needed and set status. Uses timestamp guard.
+
+    With `only_if_new`, an existing agent is left unchanged.
+    """
+    on_conflict = (
+        " ON CONFLICT(session_id) DO NOTHING"
+        if only_if_new
+        else " ON CONFLICT(session_id) DO UPDATE SET"
+        "     status = excluded.status,"
+        "     updated_at = excluded.updated_at"
+        " WHERE excluded.updated_at >= agents.updated_at"
+    )
     pid = _verp_pid()
     terminal = _terminal_info()
     terminal_app = terminal.app if terminal else None
@@ -561,11 +573,7 @@ def set_agent_status(
             conn.execute(
                 "INSERT INTO agents"
                 " (session_id, directory, status, tool, updated_at, verp_pid, terminal_app, terminal_data, agent_type)"
-                " VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)"
-                " ON CONFLICT(session_id) DO UPDATE SET"
-                "     status = excluded.status,"
-                "     updated_at = excluded.updated_at"
-                " WHERE excluded.updated_at >= agents.updated_at",
+                " VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)" + on_conflict,
                 (
                     session_id,
                     directory,

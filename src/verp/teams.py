@@ -1,5 +1,6 @@
-"""Teams of agents: `verp team` commands."""
+"""Teams of agents: `verp team` and `verp member` commands."""
 
+import os
 import uuid
 from pathlib import Path
 
@@ -19,7 +20,9 @@ from verp.db import (
     all_members,
     all_teams,
     get_all_agents,
+    remove_agent,
 )
+from verp.pi_terminal import cmd_pi
 from verp.status import console
 from verp.time import now_ms
 
@@ -176,3 +179,64 @@ def cmd_team_tree() -> int:
         console.print(f"[grey70]{team.root_dir}[/grey70]", soft_wrap=True)
         show(team, 1)
     return 0
+
+
+def find_member(address: str) -> tuple[TeamInfo, MemberInfo] | None:
+    """Find a member by `<team path>/<member>`, eg. `platform/lead`."""
+    team_path, _, name = address.strip("/").rpartition("/")
+    team = find_team(team_path) if team_path else None
+    if team is None:
+        return None
+    member = next(
+        (m for m in all_members() if m.team_id == team.id and m.name == name),
+        None,
+    )
+    return None if member is None else (team, member)
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def running_agent(member: MemberInfo) -> AgentInfo | None:
+    """The agent running `member`'s session, if any.
+
+    Rows left behind by a `verp pi` that died without cleaning up are
+    removed.
+    """
+    agent = next(
+        (a for a in get_all_agents() if a.session_id == member.session_id),
+        None,
+    )
+    if agent is None:
+        return None
+    if agent.verp_pid is not None and not _pid_alive(agent.verp_pid):
+        remove_agent(agent.session_id)
+        return None
+    return agent
+
+
+def cmd_member_resume(address: str) -> int:
+    found = find_member(address)
+    if found is None:
+        err(f"no member '{address}'")
+        return 1
+    _, member = found
+    if running_agent(member) is not None:
+        err(f"'{address}' is already running")
+        return 1
+    cwd = Path(member.cwd)
+    if not cwd.is_dir():
+        err(f"'{address}' works in {cwd}, which no longer exists")
+        return 1
+
+    # `--session-id` opens the session with this ID in the cwd, or creates
+    # it if the member was never started.
+    os.chdir(cwd)
+    return cmd_pi(["--session-id", member.session_id])

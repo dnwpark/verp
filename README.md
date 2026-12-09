@@ -155,6 +155,7 @@ Teams group pi agents under a lead. This is a work in progress.
 verp team new <name> [repos...]   # Create a team with a lead project <name>/_
 verp team list                    # List teams
 verp team tree                    # Show teams and their members
+verp member resume <team>/<name>  # Start a member's pi session in this terminal
 ```
 
 A team's projects live in a folder named after the team. The lead works in `<name>/_` and other members get their own projects beside it.
