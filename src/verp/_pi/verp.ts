@@ -11,7 +11,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { basename, extname, join } from "node:path";
+import { join } from "node:path";
 
 export default function (pi: ExtensionAPI) {
   const verpPid = process.env.VERP_PID ?? "";
@@ -26,11 +26,9 @@ export default function (pi: ExtensionAPI) {
   }
 
   function sessionId(ctx: {
-    sessionManager: { getSessionFile(): string | undefined };
+    sessionManager: { getSessionId(): string };
   }): string {
-    const file = ctx.sessionManager.getSessionFile();
-    if (!file) return "";
-    return basename(file, extname(file)); // <uuid>.jsonl → <uuid>
+    return ctx.sessionManager.getSessionId();
   }
 
   pi.on("session_shutdown", async (_event, ctx) => {
