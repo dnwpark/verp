@@ -794,3 +794,24 @@ def add_team(
                     created_at,
                 ),
             )
+
+
+def move_member_session(previous_session_id: str, session_id: str) -> bool:
+    """Point the member on `previous_session_id` at `session_id`.
+
+    Returns False if no member had the previous session, or if the new
+    session already belongs to another member (eg. `/resume` into another
+    member's session), in which case nothing changes.
+    """
+    if not _db_path(DATA_DIR).exists():
+        return False
+    with _db() as conn:
+        try:
+            with conn:
+                cur = conn.execute(
+                    "UPDATE members SET session_id = ? WHERE session_id = ?",
+                    (session_id, previous_session_id),
+                )
+        except sqlite3.IntegrityError:
+            return False
+    return cur.rowcount > 0

@@ -3,11 +3,24 @@ from verp.db import (
     AgentStatus,
     _verp_pid,
     has_agent_by_verp_pid,
+    move_member_session,
     remove_agent,
     reset_agent_tool,
     set_agent_status,
     set_agent_tool,
 )
+
+
+def cmd_internal_hook_pi_session_start(
+    session_id: str, previous_session_id: str, reason: str, timestamp: int
+) -> int:
+    """The process replaced its session (`/new`, `/resume`, fork).
+
+    A team member follows its process to the new session.
+    """
+    if reason in ("new", "resume", "fork"):
+        move_member_session(previous_session_id, session_id)
+    return 0
 
 
 def cmd_internal_hook_pi_session_end(session_id: str, timestamp: int) -> int:
@@ -119,6 +132,7 @@ def cmd_internal_hook_pi_jump(
 
 
 __all__ = [
+    "cmd_internal_hook_pi_session_start",
     "cmd_internal_hook_pi_session_end",
     "cmd_internal_hook_pi_agent_start",
     "cmd_internal_hook_pi_agent_settled",
