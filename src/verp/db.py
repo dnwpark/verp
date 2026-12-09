@@ -258,8 +258,7 @@ def _migrate_to_v24(conn: sqlite3.Connection, data_dir: Path) -> None:
 
 
 def _migrate_to_v25(conn: sqlite3.Connection, data_dir: Path) -> None:
-    # Teams and their members. Columns are added by the features that use
-    # them, so this only has what's needed to create and list teams.
+    # Teams and their members.
     conn.execute("""
         CREATE TABLE teams (
             id             INTEGER PRIMARY KEY,

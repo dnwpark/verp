@@ -79,8 +79,6 @@ Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one
 - `verp team new <name>` creates the team, its lead project `<name>/_` (reserved `_` segment, via `new_project`) and the lead member `lead` with a fresh session ID.
 - Members are addressed as `<team path>/<member>`, eg. `platform/lead`.
 
-Columns are added by the features that use them rather than up front.
-
 ## Hook integration
 
 `verp pi` launches pi with `--extension DATA_DIR/pi-extension.ts` and sets `VERP_PID` to the wrapper's PID. The extension calls `verp _pi hook_<event>` on pi lifecycle events (`session_shutdown`, `agent_start`, `agent_settled`, `tool_call`, `tool_result`, `session_before_compact`, `session_compact`), which updates the `agents` table. It also registers `Ctrl+\` to jump to the agent monitor (`hook_jump`) and exposes `pi_dir/skills/` via `resources_discover`.
