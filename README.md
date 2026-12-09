@@ -103,23 +103,28 @@ verp agent focus <id>       # Focus the terminal window running an agent
 
 ![Agent monitor screenshot](images/agent-monitor.png)
 
-An interactive full-screen TUI.
+An interactive full-screen TUI with two views. `Tab` switches between them.
 
-Each row shows:
+In the Agents view, each row shows:
 - **Session ID** — agent kind prefix plus the first 8 characters of the pi session ID
 - **Directory** — the project or worktree the agent is working in; project names are highlighted in purple
 - **Status** — color-coded current state, with active tool name when applicable
 - **Age** — time since last status update
 
+Agents that are team members also show their team and name, eg. `platform/lead`.
+
+The Teams view shows each team with its members and subteams. Leads are marked with ★ and stopped members are greyed out.
+
 **Keybindings:**
 | Key | Action |
 |---|---|
+| `Tab` | Switch between the Agents and Teams views |
 | `↑` / `↓` | Navigate rows |
 | `Enter` | Focus the selected agent's terminal window |
 | `Esc` | Deselect |
-| `p` | Toggle pause/unpause on selected agent |
-| `P` | Toggle pin/unpin on selected agent |
-| `Delete` | Clear selected agent entry (see `verp agent clear`) |
+| `p` | Toggle pause/unpause on selected agent (Agents view) |
+| `P` | Toggle pin/unpin on selected agent (Agents view) |
+| `Delete` | Clear selected agent entry, see `verp agent clear` (Agents view) |
 | `q` / `Ctrl+C` | Quit |
 
 Pinned agents sort to the top of the list. Their session ID, directory, and status are displayed in **bold** to distinguish them from unpinned agents.

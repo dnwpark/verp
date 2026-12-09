@@ -1,0 +1,112 @@
+from verp.db import (
+    AgentInfo,
+    AgentStatus,
+    MemberInfo,
+    MemberRole,
+    TeamInfo,
+)
+from verp.monitor import AgentMonitor, MemberRow, TeamRow, team_tree_rows
+from verp.time import now_ms
+
+
+def _team(id: int, name: str, parent: int | None = None) -> TeamInfo:
+    return TeamInfo(
+        id=id, name=name, parent_team_id=parent, root_dir="/w", created_at=0
+    )
+
+
+def _member(
+    id: int, team: int, name: str, role: MemberRole = MemberRole.MEMBER
+) -> MemberInfo:
+    return MemberInfo(
+        id=id,
+        team_id=team,
+        name=name,
+        role=role,
+        session_id=f"s{id}",
+        cwd=f"/w/{name}",
+        created_at=0,
+    )
+
+
+def _agent(session_id: str, status: AgentStatus) -> AgentInfo:
+    return AgentInfo(
+        session_id=session_id,
+        directory="/w/x",
+        status=status,
+        tool=None,
+        updated_at=now_ms(),
+    )
+
+
+TEAMS = [_team(1, "platform"), _team(2, "user-auth", 1), _team(3, "infra")]
+MEMBERS = [
+    _member(1, 1, "lead", MemberRole.LEAD),
+    _member(2, 1, "docs"),
+    _member(3, 2, "lead", MemberRole.LEAD),
+    _member(4, 3, "lead", MemberRole.LEAD),
+]
+
+
+def _text(rows: list[tuple[str, str] | tuple[str, str, object]]) -> str:
+    return "".join(r[1] for r in rows)
+
+
+def test_team_tree_rows_order() -> None:
+    agents = [_agent("s3", AgentStatus.WORKING)]
+    rows = team_tree_rows(TEAMS, MEMBERS, agents)
+    shape = [
+        (
+            ("team", r.team.name, r.depth)
+            if isinstance(r, TeamRow)
+            else ("member", r.member.id, r.depth, r.agent is not None)
+        )
+        for r in rows
+    ]
+    assert shape == [
+        ("team", "infra", 0),
+        ("member", 4, 1, False),
+        ("team", "platform", 0),
+        ("member", 1, 1, False),
+        ("member", 2, 1, False),
+        ("team", "user-auth", 1),
+        ("member", 3, 2, True),
+    ]
+
+
+def test_teams_view_render() -> None:
+    monitor = AgentMonitor()
+    monitor._team_rows = team_tree_rows(
+        TEAMS, MEMBERS, [_agent("s3", AgentStatus.WORKING)]
+    )
+    lines = [l.rstrip() for l in _text(monitor._render_teams()).splitlines()]
+    assert lines[0] == "  infra/  /w"
+    assert lines[1].startswith("    ★ lead")
+    assert lines[1].endswith("stopped")
+    assert lines[5] == "    user-auth/"
+    assert lines[6].startswith("      ★ lead") and "working" in lines[6]
+
+
+def test_selection_moves_over_members_only() -> None:
+    monitor = AgentMonitor()
+    monitor._view = "teams"
+    monitor._team_rows = team_tree_rows(TEAMS, MEMBERS, [])
+    selectable = monitor._selectable()
+    assert [r.member.id for r in selectable if isinstance(r, MemberRow)] == [
+        4,
+        1,
+        2,
+        3,
+    ]
+
+
+def test_agents_view_team_column() -> None:
+    monitor = AgentMonitor()
+    monitor._agents = [
+        _agent("s1", AgentStatus.WORKING),
+        _agent("other", AgentStatus.WAITING_PROMPT),
+    ]
+    monitor._member_addresses = {"s1": "platform/lead"}
+    lines = _text(monitor._render_table()).splitlines()
+    assert "platform/lead" in lines[0]
+    assert lines[1].startswith("  pi-other  " + " " * len("platform/lead"))
