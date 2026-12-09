@@ -93,9 +93,11 @@ Once agents are running, you can monitor them:
 ```bash
 verp agent list             # Snapshot list of all active agents
 verp agent monitor          # Interactive agent monitor
-verp agent clear <id>       # Remove a stale agent entry by session ID prefix
+verp agent clear <id>       # Remove a stale agent entry
 verp agent focus <id>       # Focus the terminal window running an agent
 ```
+
+An `<id>` can be the start of the session ID, such as the 8 characters the monitor shows.
 
 `verp agent clear` is mainly useful for agents that did not properly terminate. Cleared agents re-appear if they send another status update.
 

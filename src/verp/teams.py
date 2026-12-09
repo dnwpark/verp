@@ -5,9 +5,10 @@ import os
 import uuid
 from pathlib import Path
 
-from verp.agent import format_age
+from verp.agent import format_age, short_id
 from verp.commands import (
     err,
+    find_one_agent,
     new_project,
     project_name_error,
     resolve_new_project,
@@ -22,7 +23,6 @@ from verp.db import (
     all_members,
     all_teams,
     delete_member,
-    get_agents_by_prefix,
     get_all_agents,
     remove_agent,
 )
@@ -294,19 +294,16 @@ def attach_agent(agent: AgentInfo, team_path: str, name: str) -> str | None:
     return None
 
 
-def cmd_team_attach(team_path: str, agent_prefix: str, name: str) -> int:
-    agents = get_agents_by_prefix(agent_prefix)
-    if not agents:
-        err(f"no agent '{agent_prefix}'")
+def cmd_team_attach(team_path: str, fragment: str, name: str) -> int:
+    agent = find_one_agent(fragment)
+    if isinstance(agent, str):
+        err(agent)
         return 1
-    if len(agents) > 1:
-        err(f"'{agent_prefix}' matches {len(agents)} agents")
-        return 1
-    problem = attach_agent(agents[0], team_path, name)
+    problem = attach_agent(agent, team_path, name)
     if problem is not None:
         err(problem)
         return 1
-    print(f"attached {agents[0].session_id[:8]} as {team_path}/{name}")
+    print(f"attached {short_id(agent.session_id)} as {team_path}/{name}")
     return 0
 
 
@@ -319,18 +316,18 @@ def pi_sessions_dir() -> Path:
     return Path.home() / ".pi" / "agent" / "sessions"
 
 
-def find_session(id_prefix: str) -> tuple[str, str] | str:
-    """(session id, cwd) of the saved pi session matching `id_prefix`, or
-    an error message.
+def find_session(fragment: str) -> tuple[str, str] | str:
+    """(session id, cwd) of the saved pi session whose ID starts with
+    `fragment`, or an error message.
 
     Session files are `<sessions dir>/<cwd>/<timestamp>_<id>.jsonl`, and
     their first line is a header with the session's `id` and `cwd`.
     """
-    matches = sorted(pi_sessions_dir().glob(f"*/*_{id_prefix}*.jsonl"))
+    matches = sorted(pi_sessions_dir().glob(f"*/*_{fragment}*.jsonl"))
     if not matches:
-        return f"no saved pi session '{id_prefix}'"
+        return f"no saved pi session '{fragment}'"
     if len(matches) > 1:
-        return f"'{id_prefix}' matches {len(matches)} sessions"
+        return f"'{fragment}' matches {len(matches)} sessions"
     try:
         with matches[0].open() as f:
             header = json.loads(f.readline())
@@ -361,7 +358,7 @@ def cmd_member_new(team_path: str, session_prefix: str, name: str) -> int:
         cwd=cwd,
         created_at=now_ms(),
     )
-    print(f"added {session_id[:8]} as {team_path}/{name}")
+    print(f"added {short_id(session_id)} as {team_path}/{name}")
     return 0
 
 

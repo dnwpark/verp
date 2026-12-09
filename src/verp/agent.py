@@ -14,6 +14,14 @@ AGENT_KIND_PREFIX: dict[AgentKind, str] = {
 }
 
 
+SHORT_ID_LENGTH = 8
+
+
+def short_id(session_id: str) -> str:
+    """The displayed form of a session ID: its first 8 characters."""
+    return session_id[:SHORT_ID_LENGTH]
+
+
 class DirectoryParts(NamedTuple):
     project_name: str | None  # highlighted portion, None if not under a project
     suffix: str  # greyed portion (relative path, ~/path, or full path)

@@ -175,11 +175,11 @@ def main() -> None:
     agent_sub.add_parser("list", help="list all agents")
     agent_sub.add_parser("monitor", help="live-updating agent monitor")
     p_agent_clear = agent_sub.add_parser("clear", help="clear an agent entry")
-    p_agent_clear.add_argument("id", help="session ID prefix")
+    p_agent_clear.add_argument("id", help="session ID or prefix")
     p_agent_focus = agent_sub.add_parser(
         "focus", help="focus terminal window of an agent"
     )
-    p_agent_focus.add_argument("id", help="session ID prefix")
+    p_agent_focus.add_argument("id", help="session ID or prefix")
 
     p_team = sub.add_parser("team", help="manage teams of agents")
     team_sub = p_team.add_subparsers(dest="team_command", required=True)
@@ -195,7 +195,7 @@ def main() -> None:
         "attach", help="add a running agent to a team"
     )
     p_team_attach.add_argument("team", help="team path, eg. platform")
-    p_team_attach.add_argument("agent", help="agent session ID prefix")
+    p_team_attach.add_argument("agent", help="agent session ID or prefix")
     p_team_attach.add_argument("--name", required=True, help="member name")
     p_team_detach = team_sub.add_parser(
         "detach", help="take a member out of its team"

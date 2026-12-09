@@ -22,7 +22,7 @@ from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.mouse_events import MouseEvent, MouseEventType
 from prompt_toolkit.styles import Style
 
-from verp.agent import AGENT_KIND_PREFIX, AgentKind, format_age
+from verp.agent import AGENT_KIND_PREFIX, AgentKind, format_age, short_id
 from verp.paths import DATA_DIR
 from verp.db import (
     AgentInfo,
@@ -33,8 +33,8 @@ from verp.db import (
     TerminalInfo,
     all_members,
     all_teams,
-    clear_agent_by_prefix,
     get_all_agents,
+    remove_agent,
     set_agent_status_by_session,
     toggle_agent_pin,
 )
@@ -218,7 +218,7 @@ class AgentMonitor:
             prefix = AGENT_KIND_PREFIX.get(
                 agent.agent_type, str(agent.agent_type)
             )
-            sid_label = f"{prefix}-{agent.session_id[:8]}"
+            sid_label = f"{prefix}-{short_id(agent.session_id)}"
             id_style = row + "bold" if agent.pinned else row
             result.append((id_style, f"  {sid_label}  ", handler))
 
@@ -498,7 +498,7 @@ class AgentMonitor:
         if self._selected is None or self._selected >= len(self._agents):
             return
         agent = self._agents[self._selected]
-        clear_agent_by_prefix(agent.session_id)
+        remove_agent(agent.session_id)
 
     def _toggle_paused(self) -> None:
         if self._selected is None or self._selected >= len(self._agents):

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from rich.table import Table
 
-from verp.agent import AGENT_KIND_PREFIX, AgentKind, format_age
+from verp.agent import AGENT_KIND_PREFIX, AgentKind, format_age, short_id
 from verp.db import (
     AgentStatus,
     ProjectInfo,
@@ -14,15 +14,16 @@ from verp.db import (
     add_project,
     add_repo_to_project,
     all_project_infos,
-    clear_agent_by_prefix,
     delete_project,
-    get_agent_by_prefix,
+    AgentInfo,
+    find_agents,
     get_all_agents,
     get_project,
     is_project_dir,
     is_repo_in_project,
     project_name_at,
     projects_using_repo,
+    remove_agent,
     remove_repo_from_project,
 )
 from verp.git import (
@@ -869,7 +870,7 @@ def _build_agent_table() -> Table:
         table.add_row("[grey70]no agents[/grey70]", "", "", "")
     for agent in agents:
         prefix = AGENT_KIND_PREFIX.get(agent.agent_type, str(agent.agent_type))
-        sid = f"{prefix}-{agent.session_id[:8]}"
+        sid = f"{prefix}-{short_id(agent.session_id)}"
         if agent.status == AgentStatus.WORKING:
             color = "green"
         elif agent.status == AgentStatus.COMPACTING:
@@ -908,21 +909,33 @@ def cmd_agent_monitor() -> int:
     return 0
 
 
-def cmd_agent_clear(session_id: str) -> int:
-    found = clear_agent_by_prefix(session_id)
-    if not found:
-        err(f"no agent matching '{session_id}'")
+def find_one_agent(fragment: str) -> AgentInfo | str:
+    """The agent whose session ID starts with `fragment`, or why there
+    isn't exactly one."""
+    agents = find_agents(fragment)
+    if not agents:
+        return f"no agent matching '{fragment}'"
+    if len(agents) > 1:
+        return f"'{fragment}' matches {len(agents)} agents"
+    return agents[0]
+
+
+def cmd_agent_clear(fragment: str) -> int:
+    agent = find_one_agent(fragment)
+    if isinstance(agent, str):
+        err(agent)
         return 1
-    print(f"cleared {session_id}")
+    remove_agent(agent.session_id)
+    print(f"cleared {short_id(agent.session_id)}")
     return 0
 
 
-def cmd_agent_focus(session_id: str) -> int:
+def cmd_agent_focus(fragment: str) -> int:
     from verp.focus import focus_by_tty, pid_to_tty
 
-    agent = get_agent_by_prefix(session_id)
-    if agent is None:
-        err(f"no agent matching '{session_id}'")
+    agent = find_one_agent(fragment)
+    if isinstance(agent, str):
+        err(agent)
         return 1
     if agent.verp_pid is None:
         err("agent has no verp PID recorded")
