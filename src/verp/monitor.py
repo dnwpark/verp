@@ -1,15 +1,24 @@
 import asyncio
 import json
 import os
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from prompt_toolkit import Application
+from prompt_toolkit.buffer import Buffer
+from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
-from prompt_toolkit.layout import HSplit, Layout, Window
-from prompt_toolkit.layout.controls import FormattedTextControl
+from prompt_toolkit.layout import (
+    ConditionalContainer,
+    HSplit,
+    Layout,
+    VSplit,
+    Window,
+)
+from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.mouse_events import MouseEvent, MouseEventType
 from prompt_toolkit.styles import Style
 
@@ -30,7 +39,7 @@ from verp.db import (
     toggle_agent_pin,
 )
 from verp.focus import focus_by_tty, pid_to_tty
-from verp.teams import team_paths
+from verp.teams import attach_agent, team_paths
 
 _LOCK_FILE = DATA_DIR / "monitor.pid"
 
@@ -155,6 +164,15 @@ class AgentMonitor:
         self._team_rows: list[TeamRow | MemberRow] = []
         self._view = "agents"
         self._selected: int | None = None
+        # The agent being attached via `a`, while its prompt is open.
+        self._attaching: AgentInfo | None = None
+        # Result of the last action, shown in the status bar for a few
+        # seconds.
+        self._message: str | None = None
+        self._message_until = 0.0
+        self._input = Buffer(
+            multiline=False, accept_handler=self._accept_attach
+        )
         self._app: Application[None] = self._build_app()
 
     def _selectable(self) -> list[AgentInfo] | list[MemberRow]:
@@ -328,16 +346,22 @@ class AgentMonitor:
         return handler
 
     def _render_status_bar(self) -> StyleAndTextTuples:
+        if self._attaching is not None:
+            return [("class:status-bar", "  Enter attach   Esc cancel")]
+        if self._message is not None:
+            return [("class:status-bar", f"  {self._message}")]
         if self._view == "teams":
             keys = "  Tab agents   ↑↓ navigate   Enter focus   q quit"
         else:
-            keys = "  Tab teams   ↑↓ navigate   Enter focus   p pause/unpause   P pin/unpin   Del clear   q quit"
+            keys = "  Tab teams   ↑↓ navigate   Enter focus   a attach   p pause/unpause   P pin/unpin   Del clear   q quit"
         return [("class:status-bar", keys)]
 
     def _build_app(self) -> "Application[None]":
         kb = KeyBindings()
+        typing = Condition(lambda: self._attaching is not None)
+        browsing = ~typing
 
-        @kb.add("up")
+        @kb.add("up", filter=browsing)
         def _up(event: KeyPressEvent) -> None:
             count = len(self._selectable())
             if not count:
@@ -347,7 +371,7 @@ class AgentMonitor:
             else:
                 self._selected = max(0, self._selected - 1)
 
-        @kb.add("down")
+        @kb.add("down", filter=browsing)
         def _down(event: KeyPressEvent) -> None:
             count = len(self._selectable())
             if not count:
@@ -357,53 +381,77 @@ class AgentMonitor:
             else:
                 self._selected = min(count - 1, self._selected + 1)
 
-        @kb.add("tab")
+        @kb.add("tab", filter=browsing)
         def _switch_view(event: KeyPressEvent) -> None:
             self._view = "teams" if self._view == "agents" else "agents"
             self._selected = None
 
-        @kb.add("escape")
+        @kb.add("escape", filter=browsing)
         def _deselect(event: KeyPressEvent) -> None:
             self._selected = None
 
-        @kb.add("enter")
+        @kb.add("escape", filter=typing)
+        def _cancel_attach(event: KeyPressEvent) -> None:
+            self._close_attach()
+
+        @kb.add("a", filter=browsing)
+        def _attach(event: KeyPressEvent) -> None:
+            self._open_attach()
+
+        @kb.add("enter", filter=browsing)
         def _enter(event: KeyPressEvent) -> None:
             self._focus_selected()
 
-        @kb.add("p")
+        @kb.add("p", filter=browsing)
         def _pause(event: KeyPressEvent) -> None:
             if self._view == "agents":
                 self._toggle_paused()
 
-        @kb.add("P")
+        @kb.add("P", filter=browsing)
         def _pin(event: KeyPressEvent) -> None:
             if self._view == "agents":
                 self._toggle_pin()
 
-        @kb.add("delete")
+        @kb.add("delete", filter=browsing)
         def _delete(event: KeyPressEvent) -> None:
             if self._view == "agents":
                 self._clear_selected()
 
-        @kb.add("q")
+        @kb.add("q", filter=browsing)
         @kb.add("c-c")
         def _quit(event: KeyPressEvent) -> None:
             event.app.exit()
 
+        self._table_window = Window(
+            content=FormattedTextControl(self._render, focusable=True)
+        )
+        self._input_window = Window(BufferControl(self._input), height=1)
         layout = Layout(
             HSplit(
                 [
-                    Window(
-                        content=FormattedTextControl(
-                            self._render, focusable=True
-                        )
+                    self._table_window,
+                    ConditionalContainer(
+                        VSplit(
+                            [
+                                Window(
+                                    FormattedTextControl(
+                                        "  attach as <team>/<name>: "
+                                    ),
+                                    dont_extend_width=True,
+                                ),
+                                self._input_window,
+                            ],
+                            height=1,
+                        ),
+                        filter=typing,
                     ),
                     Window(
                         content=FormattedTextControl(self._render_status_bar),
                         height=1,
                     ),
                 ]
-            )
+            ),
+            focused_element=self._table_window,
         )
 
         return Application(
@@ -413,6 +461,38 @@ class AgentMonitor:
             full_screen=True,
             mouse_support=True,
         )
+
+    def _open_attach(self) -> None:
+        if self._view != "agents":
+            return
+        if self._selected is None or self._selected >= len(self._agents):
+            return
+        self._attaching = self._agents[self._selected]
+        self._input.reset()
+        self._app.layout.focus(self._input_window)
+
+    def _close_attach(self) -> None:
+        self._attaching = None
+        self._input.reset()
+        self._app.layout.focus(self._table_window)
+
+    def _accept_attach(self, buffer: Buffer) -> bool:
+        agent = self._attaching
+        address = buffer.text.strip().strip("/")
+        team_path, _, name = address.rpartition("/")
+        self._close_attach()
+        if agent is None:
+            return False
+        if not team_path or not name:
+            self._show(f"'{address}' isn't <team>/<name>")
+            return False
+        problem = attach_agent(agent, team_path, name)
+        self._show(problem or f"attached as {team_path}/{name}")
+        return False
+
+    def _show(self, message: str) -> None:
+        self._message = message
+        self._message_until = time.monotonic() + 5
 
     def _clear_selected(self) -> None:
         if self._selected is None or self._selected >= len(self._agents):
@@ -460,6 +540,11 @@ class AgentMonitor:
                 m.session_id: f"{paths[m.team_id]}/{m.name}" for m in members
             }
             self._team_rows = team_tree_rows(teams, members, agents)
+            if (
+                self._message is not None
+                and time.monotonic() > self._message_until
+            ):
+                self._message = None
             if self._selected is not None:
                 count = len(self._selectable())
                 self._selected = min(self._selected, max(0, count - 1))

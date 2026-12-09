@@ -246,19 +246,16 @@ def cmd_member_resume(address: str) -> int:
     return cmd_pi(["--session-id", member.session_id])
 
 
-def _check_new_member(team_path: str, name: str) -> TeamInfo | None:
-    """The team to add member `name` to, or None after reporting why not."""
+def _new_member_error(team_path: str, name: str) -> TeamInfo | str:
+    """The team to add member `name` to, or why it can't be added."""
     team = find_team(team_path)
     if team is None:
-        err(f"no team '{team_path}'")
-        return None
+        return f"no team '{team_path}'"
     problem = team_name_error(name)
     if problem is not None:
-        err(f"invalid member name '{name}': {problem}")
-        return None
+        return f"invalid member name '{name}': {problem}"
     if any(m.team_id == team.id and m.name == name for m in all_members()):
-        err(f"'{team_path}/{name}' already exists")
-        return None
+        return f"'{team_path}/{name}' already exists"
     return team
 
 
@@ -275,25 +272,17 @@ def _member_with_session(session_id: str) -> str | None:
     )
 
 
-def cmd_team_attach(team_path: str, agent_prefix: str, name: str) -> int:
-    agents = get_agents_by_prefix(agent_prefix)
-    if not agents:
-        err(f"no agent '{agent_prefix}'")
-        return 1
-    if len(agents) > 1:
-        err(f"'{agent_prefix}' matches {len(agents)} agents")
-        return 1
-    agent = agents[0]
+def attach_agent(agent: AgentInfo, team_path: str, name: str) -> str | None:
+    """Add a running agent to a team as member `name`. Returns why it
+    can't be added, if so."""
     if agent.ephemeral:
-        err("this session isn't saved, so it can't join a team")
-        return 1
+        return "this session isn't saved, so it can't join a team"
     existing = _member_with_session(agent.session_id)
     if existing is not None:
-        err(f"this session is already {existing}")
-        return 1
-    team = _check_new_member(team_path, name)
-    if team is None:
-        return 1
+        return f"this session is already {existing}"
+    team = _new_member_error(team_path, name)
+    if isinstance(team, str):
+        return team
     add_member(
         team_id=team.id,
         name=name,
@@ -302,7 +291,22 @@ def cmd_team_attach(team_path: str, agent_prefix: str, name: str) -> int:
         cwd=agent.directory,
         created_at=now_ms(),
     )
-    print(f"attached {agent.session_id[:8]} as {team_path}/{name}")
+    return None
+
+
+def cmd_team_attach(team_path: str, agent_prefix: str, name: str) -> int:
+    agents = get_agents_by_prefix(agent_prefix)
+    if not agents:
+        err(f"no agent '{agent_prefix}'")
+        return 1
+    if len(agents) > 1:
+        err(f"'{agent_prefix}' matches {len(agents)} agents")
+        return 1
+    problem = attach_agent(agents[0], team_path, name)
+    if problem is not None:
+        err(problem)
+        return 1
+    print(f"attached {agents[0].session_id[:8]} as {team_path}/{name}")
     return 0
 
 
@@ -345,8 +349,9 @@ def cmd_member_new(team_path: str, session_prefix: str, name: str) -> int:
     if existing is not None:
         err(f"this session is already {existing}")
         return 1
-    team = _check_new_member(team_path, name)
-    if team is None:
+    team = _new_member_error(team_path, name)
+    if isinstance(team, str):
+        err(team)
         return 1
     add_member(
         team_id=team.id,
