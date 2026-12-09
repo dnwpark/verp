@@ -32,7 +32,12 @@ from verp.git import REPO_DIR
 from verp.paths import DATA_DIR
 from verp.project import init_project
 from verp.pi_terminal import cmd_pi
-from verp.teams import cmd_team_list, cmd_team_new, cmd_team_tree
+from verp.teams import (
+    cmd_member_resume,
+    cmd_team_list,
+    cmd_team_new,
+    cmd_team_tree,
+)
 from verp.pi_hooks import (
     cmd_internal_hook_pi_agent_settled,
     cmd_internal_hook_pi_agent_start,
@@ -70,6 +75,7 @@ def main() -> None:
           repo                     manage git repos
           agent                    manage agents
           team                     manage teams of agents
+          member                   manage team members
           pi [args...]             launch pi with verp hooks
 
         project:
@@ -185,6 +191,13 @@ def main() -> None:
     team_sub.add_parser("list", help="list teams")
     team_sub.add_parser("tree", help="show teams and their members")
 
+    p_member = sub.add_parser("member", help="manage team members")
+    member_sub = p_member.add_subparsers(dest="member_command", required=True)
+    p_member_resume = member_sub.add_parser(
+        "resume", help="start a member's pi session in this terminal"
+    )
+    p_member_resume.add_argument("member", help="<team path>/<member>")
+
     p_verp_pi = sub.add_parser("pi", help="launch pi with verp hooks")
     p_verp_pi.add_argument("args", nargs=argparse.REMAINDER)
 
@@ -192,6 +205,7 @@ def main() -> None:
     pi_sub = p_pi_hooks.add_subparsers(dest="pi_command", required=True)
     p_pi_hook_session_start = pi_sub.add_parser("hook_session_start")
     p_pi_hook_session_start.add_argument("session_id")
+    p_pi_hook_session_start.add_argument("directory")
     p_pi_hook_session_start.add_argument("previous_session_id")
     p_pi_hook_session_start.add_argument("reason")
     p_pi_hook_session_start.add_argument("timestamp", type=int)
@@ -280,6 +294,9 @@ def main() -> None:
             sys.exit(cmd_team_list())
         elif args.team_command == "tree":
             sys.exit(cmd_team_tree())
+    elif args.command == "member":
+        if args.member_command == "resume":
+            sys.exit(cmd_member_resume(args.member))
     elif args.command == "pi":
         sys.exit(cmd_pi(args.args))
     elif args.command == "_pi":
@@ -287,6 +304,7 @@ def main() -> None:
             sys.exit(
                 cmd_internal_hook_pi_session_start(
                     args.session_id,
+                    args.directory,
                     args.previous_session_id,
                     args.reason,
                     args.timestamp,

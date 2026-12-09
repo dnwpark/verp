@@ -12,14 +12,29 @@ from verp.db import (
 
 
 def cmd_internal_hook_pi_session_start(
-    session_id: str, previous_session_id: str, reason: str, timestamp: int
+    session_id: str,
+    directory: str,
+    previous_session_id: str,
+    reason: str,
+    timestamp: int,
 ) -> int:
-    """The process replaced its session (`/new`, `/resume`, fork).
+    """A session started: at startup, reload, or when the process replaced
+    its session (`/new`, `/resume`, fork).
 
-    A team member follows its process to the new session.
+    Registers the agent so an idle session shows as running, and moves a
+    team member on the previous session to the new one.
     """
-    if reason in ("new", "resume", "fork"):
+    if previous_session_id and reason in ("new", "resume", "fork"):
         move_member_session(previous_session_id, session_id)
+    if directory:
+        set_agent_status(
+            session_id,
+            directory,
+            AgentStatus.WAITING_PROMPT,
+            timestamp,
+            AgentKind.PI,
+            only_if_new=True,
+        )
     return 0
 
 

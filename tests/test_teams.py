@@ -124,7 +124,7 @@ def test_member_follows_new_session(verp: Verp) -> None:
     old = _lead_session(verp)
     for reason in ["new", "resume", "fork"]:
         new = f"{reason}-session"
-        hook = verp("_pi", "hook_session_start", new, old, reason, "0")
+        hook = verp("_pi", "hook_session_start", new, "/x", old, reason, "0")
         assert hook.returncode == 0
         assert _lead_session(verp) == new
         old = new
@@ -133,8 +133,8 @@ def test_member_follows_new_session(verp: Verp) -> None:
 def test_session_start_ignores_reload_and_strangers(verp: Verp) -> None:
     assert verp("team", "new", "platform").returncode == 0
     lead = _lead_session(verp)
-    verp("_pi", "hook_session_start", "other", lead, "reload", "0")
-    verp("_pi", "hook_session_start", "x", "not-a-member", "new", "0")
+    verp("_pi", "hook_session_start", "other", "/x", lead, "reload", "0")
+    verp("_pi", "hook_session_start", "x", "/x", "not-a-member", "new", "0")
     assert _lead_session(verp) == lead
 
 
@@ -146,7 +146,7 @@ def test_session_start_into_another_members_session(verp: Verp) -> None:
             str(r[0])
             for r in conn.execute("SELECT session_id FROM members ORDER BY id")
         ]
-    hook = verp("_pi", "hook_session_start", b, a, "resume", "0")
+    hook = verp("_pi", "hook_session_start", b, "/x", a, "resume", "0")
     assert hook.returncode == 0
     with _db(verp) as conn:
         sessions = [
@@ -165,3 +165,43 @@ def test_tree_shows_running_member(verp: Verp) -> None:
     assert "★ lead  working" in tree
     verp("_pi", "hook_session_end", lead, "0")
     assert "★ lead  stopped" in verp("team", "tree").stdout
+
+
+def test_session_start_registers_idle_agent(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    verp("_pi", "hook_session_start", lead, "/x", "", "startup", "0")
+    assert "★ lead  waiting_prompt" in verp("team", "tree").stdout
+    # An existing agent keeps its status.
+    verp("_pi", "hook_agent_start", lead, "/x", "1")
+    verp("_pi", "hook_session_start", lead, "/x", "", "reload", "2")
+    assert "★ lead  working" in verp("team", "tree").stdout
+
+
+def test_member_resume_errors(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    for address in ["platform/nobody", "nope/lead", "lead"]:
+        result = verp("member", "resume", address)
+        assert result.returncode == 1
+        assert f"no member '{address}'" in result.stderr
+
+    lead = _lead_session(verp)
+    verp("_pi", "hook_session_start", lead, "/x", "", "startup", "0")
+    result = verp("member", "resume", "platform/lead")
+    assert result.returncode == 1
+    assert "already running" in result.stderr
+
+
+def test_member_resume_clears_stale_agent(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    verp("_pi", "hook_session_start", lead, "/x", "", "startup", "0")
+    with _db(verp) as conn:
+        # A pid that can't be running.
+        conn.execute("UPDATE agents SET verp_pid = 999999999")
+    work: Path = verp.work  # type: ignore[attr-defined]
+    (work / "platform" / "_").rmdir()  # stop before launching pi
+    result = verp("member", "resume", "platform/lead")
+    assert "no longer exists" in result.stderr
+    with _db(verp) as conn:
+        assert conn.execute("SELECT count(*) FROM agents").fetchone()[0] == 0
