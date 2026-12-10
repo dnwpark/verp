@@ -88,6 +88,8 @@ Agent tracking works by running pi through `verp pi`, which loads a verp extensi
 verp pi [args...]           # Launch pi with the verp extension enabled
 ```
 
+Inside a `verp pi` session, `/verp-add <repo>...` adds repos to the current project, like `verp add`. Agents can do the same with the `project_add_repo` tool.
+
 Once agents are running, you can monitor them:
 
 ```bash

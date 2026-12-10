@@ -12,6 +12,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { execFileSync } from "node:child_process";
 import { existsSync, unlinkSync } from "node:fs";
 import { createServer, type Server } from "node:net";
@@ -192,6 +193,70 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify(result.stderr.trim() || "couldn't join the team", "error");
       }
       await refreshTeam(ctx);
+    },
+  });
+
+  // Adding already-cloned repos to the current project as worktrees.
+  async function verpAdd(repos: string[], cwd: string, signal?: AbortSignal) {
+    const result = await pi.exec("verp", ["add", ...repos], {
+      cwd,
+      signal,
+      timeout: 300_000,
+    });
+    const output = [result.stdout.trim(), result.stderr.trim()]
+      .filter(Boolean)
+      .join("\n");
+    return { ok: result.code === 0, output };
+  }
+
+  async function repoNames(): Promise<string[]> {
+    const result = await pi.exec("verp", ["_pi", "repos"]);
+    if (result.code !== 0) return [];
+    try {
+      return JSON.parse(result.stdout) as string[];
+    } catch {
+      return [];
+    }
+  }
+
+  pi.registerCommand("verp-add", {
+    description: "Add cloned repos to the current verp project",
+    getArgumentCompletions: async (prefix: string) => {
+      const words = prefix.split(/\s+/);
+      const typed = words.pop() ?? "";
+      const before = words.length > 0 ? `${words.join(" ")} ` : "";
+      const items = (await repoNames())
+        .filter((repo) => repo.startsWith(typed))
+        .map((repo) => ({ value: `${before}${repo}`, label: repo }));
+      return items.length > 0 ? items : null;
+    },
+    handler: async (args, ctx) => {
+      const repos = args.trim().split(/\s+/).filter(Boolean);
+      if (repos.length === 0) {
+        ctx.ui.notify("usage: /verp-add <repo>...", "warning");
+        return;
+      }
+      const { ok, output } = await verpAdd(repos, ctx.cwd);
+      ctx.ui.notify(output || (ok ? "added" : "verp add failed"), ok ? "info" : "error");
+    },
+  });
+
+  pi.registerTool({
+    name: "project_add_repo",
+    label: "Add repo",
+    description:
+      "Add an already-cloned repo to the current verp project as a git worktree on the project's branch. It doesn't clone repos.",
+    promptSnippet: "Add an already-cloned repo to the current verp project",
+    promptGuidelines: [
+      "Use project_add_repo to add a repo to the current verp project, instead of running `verp add` or `git worktree` yourself.",
+    ],
+    parameters: Type.Object({
+      repo: Type.String({ description: "Repo name, as in `verp repo list`" }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const { ok, output } = await verpAdd([params.repo], ctx.cwd, signal);
+      if (!ok) throw new Error(output || "verp add failed");
+      return { content: [{ type: "text", text: output }], details: {} };
     },
   });
 
