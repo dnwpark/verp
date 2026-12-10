@@ -266,7 +266,7 @@ def test_attach_errors(verp: Verp) -> None:
         return result.stderr
 
     assert "no team 'nope'" in attach("nope", "abc", "--name", "x")
-    assert "no agent 'zzz'" in attach("platform", "zzz", "--name", "x")
+    assert "no agent matching 'zzz'" in attach("platform", "zzz", "--name", "x")
     assert "matches 2 agents" in attach("platform", "", "--name", "x")
     assert "isn't saved" in attach("platform", "eph", "--name", "x")
     assert "already exists" in attach("platform", "abc", "--name", "lead")
@@ -323,3 +323,14 @@ def test_member_new_from_saved_session(verp: Verp, tmp_path: Path) -> None:
     assert "matches 2 sessions" in member_new("0199", "x").stderr
     assert "no saved pi session" in member_new("ffff", "x").stderr
     assert "already platform/docs" in member_new("0199aaaa", "x").stderr
+
+
+def test_attach_refuses_ambiguous_prefix(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    _start(verp, "01a25875-f082-7465-8b90-8eee6409f88b")
+    _start(verp, "01a25875-f0b1-7000-8000-000000000001")
+    result = verp("team", "attach", "platform", "01a25875", "--name", "x")
+    assert "'01a25875' matches 2 agents" in result.stderr
+    result = verp("team", "attach", "platform", "01a25875-f082", "--name", "x")
+    assert result.returncode == 0, result.stderr
+    assert "attached 01a25875 as platform/x" in result.stdout

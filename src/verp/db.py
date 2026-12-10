@@ -660,21 +660,6 @@ def remove_agent(session_id: str) -> None:
             )
 
 
-def clear_agent_by_prefix(prefix: str) -> bool:
-    with _db() as conn:
-        row = conn.execute(
-            "SELECT session_id FROM agents WHERE session_id LIKE ?",
-            (prefix + "%",),
-        ).fetchone()
-        if row is None:
-            return False
-        with conn:
-            conn.execute(
-                "DELETE FROM agents WHERE session_id = ?", (row["session_id"],)
-            )
-    return True
-
-
 def _terminal_from_row(row: sqlite3.Row) -> TerminalInfo | None:
     app = row["terminal_app"]
     if not app:
@@ -725,26 +710,19 @@ def get_all_agents() -> list[AgentInfo]:
     return [_agent_info_from_row(row) for row in rows]
 
 
-def get_agents_by_prefix(prefix: str) -> list[AgentInfo]:
+def find_agents(fragment: str) -> list[AgentInfo]:
+    """Agents whose session ID starts with `fragment`."""
     if not _db_path(DATA_DIR).exists():
         return []
+    escaped = (
+        fragment.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    )
     with _db() as conn:
         rows = conn.execute(
-            _AGENT_COLUMNS + " WHERE session_id LIKE ?",
-            (prefix + "%",),
+            _AGENT_COLUMNS + " WHERE session_id LIKE ? ESCAPE '\\'",
+            (escaped + "%",),
         ).fetchall()
     return [_agent_info_from_row(row) for row in rows]
-
-
-def get_agent_by_prefix(prefix: str) -> AgentInfo | None:
-    if not _db_path(DATA_DIR).exists():
-        return None
-    with _db() as conn:
-        row = conn.execute(
-            _AGENT_COLUMNS + " WHERE session_id LIKE ?",
-            (prefix + "%",),
-        ).fetchone()
-    return _agent_info_from_row(row) if row is not None else None
 
 
 def all_teams() -> list[TeamInfo]:

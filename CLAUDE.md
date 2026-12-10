@@ -79,7 +79,7 @@ Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one
 - `verp team new <name>` creates the team, its lead project `<name>/_` (reserved `_` segment, via `new_project`) and the lead member `lead` with a fresh session ID.
 - Members are addressed as `<team path>/<member>`, eg. `platform/lead`.
 - `verp member resume <team>/<name>` runs `verp pi --session-id <id>` in the member's cwd. `--session-id` opens that session or creates it if it was never started. It refuses a member whose agent's `verp_pid` is alive; rows left by a dead `verp pi` are removed.
-- `verp team attach` adds a running agent as a member (by session ID prefix), and `verp member new --session` adds a saved session by finding `<sessions dir>/*/*_<id>.jsonl` and reading `cwd` from its header line. Both refuse sessions that are already members. Attach refuses ephemeral agents (`agents.ephemeral`, from `--no-session`). `verp team detach` deletes the member row; leads can't be detached.
+- `verp team attach` adds a running agent as a member, and `verp member new --session` adds a saved session by finding `<sessions dir>/*/*_<id>.jsonl` and reading `cwd` from its header line. Both refuse sessions that are already members. Attach refuses ephemeral agents (`agents.ephemeral`, from `--no-session`). `verp team detach` deletes the member row; leads can't be detached.
 - `hook_session_start` runs on every session start and registers the agent as `waiting_prompt` if it has no row yet, so an idle member shows as running.
 - When a process replaces its session (`/new`, `/resume`, fork), `hook_session_start` moves the member on the previous session ID to the new one (`move_member_session`). The extension reads the previous ID from `previousSessionFile` (`<timestamp>_<id>.jsonl`).
 
@@ -101,5 +101,7 @@ Agents can be **pinned** via the monitor (`P`) to sort them to the top. Pinned a
 The `agent_type` column on the `agents` table identifies which AI agent is running:
 
 - `pi` — pi coding agent
+
+Agents are shown by the first 8 characters of their session ID (`short_id`). pi's own IDs are UUIDv7, whose first characters are a timestamp shared by sessions started around the same time, so `verp pi` passes `--session-id` with a random ID whose short form isn't taken by a live agent or member (`new_session_id`), unless the arguments already choose a session or don't start one. Sessions pi creates in-process (`/new`, `/fork`) keep pi's IDs. Commands that take an ID (`verp agent clear/focus`, `verp team attach`, `verp member new --session`) match its start and refuse a prefix that matches several.
 
 Agents can be cleared via `verp agent clear <id>` or `Delete` in the monitor. Cleared agents re-appear if they send another status update; clearing is mainly useful for agents that did not properly terminate.
