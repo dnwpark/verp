@@ -100,7 +100,7 @@ def _migrate_to_v11(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_to_v12(conn: sqlite3.Connection) -> None:
-    # Redeploy updated verp.ts (team membership in the footer, refreshed via
+    # Redeploy updated verp.ts (team membership fetched on nudges through
     # the agent socket).
     src = _PI_PACKAGE_DIR / "verp.ts"
     dest = DATA_DIR / "pi-extension.ts"

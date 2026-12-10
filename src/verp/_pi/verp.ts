@@ -40,8 +40,10 @@ export default function (pi: ExtensionAPI) {
     return basename(file, ".jsonl").split("_").slice(1).join("_");
   }
 
-  // Team membership, shown in the footer. verp writes to this socket when
-  // the membership changes; a slow poll catches missed nudges.
+  // Team membership of this session. verp writes to this socket when the
+  // membership changes; a slow poll catches missed nudges.
+  type TeamState = { team: string; name: string; role: string } | null;
+  let teamState: TeamState = null;
   const socketPath = verpPid ? `/tmp/verp-agent-${verpPid}.sock` : "";
   let server: Server | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
@@ -54,11 +56,7 @@ export default function (pi: ExtensionAPI) {
     });
     if (result.code !== 0) return;
     try {
-      const state = JSON.parse(result.stdout);
-      ctx.ui.setStatus(
-        "verp-team",
-        state ? `${state.team}/${state.name}` : undefined,
-      );
+      teamState = JSON.parse(result.stdout) as TeamState;
     } catch {}
   }
 

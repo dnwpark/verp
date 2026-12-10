@@ -169,7 +169,7 @@ verp team detach <team>/<name>                        # Take a member out of its
 verp member resume <team>/<name>  # Start a member's pi session in this terminal
 ```
 
-Sessions started with `--no-session` can't join a team because they can't be resumed. A member's pi shows its team and name in the footer.
+Sessions started with `--no-session` can't join a team because they can't be resumed.
 
 A team's projects live in a folder named after the team. The lead works in `<name>/_` and other members get their own projects beside it.
 
