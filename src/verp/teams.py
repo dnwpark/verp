@@ -187,6 +187,30 @@ def cmd_team_tree() -> int:
     return 0
 
 
+def team_prompt(member: MemberInfo, team_path: str) -> str:
+    """System prompt section for a team agent, added on every run."""
+    if member.role == MemberRole.LEAD:
+        return f"""\
+# Team
+
+You are the lead of the verp team `{team_path}`. Load the `team-lead` skill before planning or handing out work.
+
+Leads coordinate; they don't build. You may read code, run tests and try changes in your own project ({member.cwd}) to investigate, but never commit or push. Discard experiments when you're done (`git checkout .`, `git stash drop`). Any change worth keeping, even a small fix, goes to a member.
+
+The rule against state-modifying git commands without permission still applies to you, except for discarding your own experiments."""
+    return f"""\
+# Team
+
+You are `{member.name}`, a member of the verp team `{team_path}`. Your lead is `{team_path}/lead`. Load the `team-member` skill before starting work.
+
+Work only in your own working directory, {member.cwd}. If you need something from elsewhere, ask instead of going there.
+
+The rule against state-modifying git commands without permission doesn't apply to you. Instead:
+- Use git freely on your own project's branch and worktrees: add, commit, rebase, reset, amend, and push, including `git push --force-with-lease`.
+- Every project's worktrees come from the same repos, so other projects' branches are visible from yours. Never change them or their worktrees (eg. `git branch -D`, `git worktree remove`, pushing them).
+- Open pull requests only as drafts (`gh pr create --draft`). Never mark a pull request ready for review or merge it."""
+
+
 def team_state(session_id: str) -> dict[str, str] | None:
     """The membership of `session_id`, as the pi extension sees it."""
     teams = all_teams()
@@ -200,6 +224,7 @@ def team_state(session_id: str) -> dict[str, str] | None:
         "team": paths[member.team_id],
         "name": member.name,
         "role": member.role,
+        "prompt": team_prompt(member, paths[member.team_id]),
     }
 
 

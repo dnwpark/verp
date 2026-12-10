@@ -43,8 +43,14 @@ export default function (pi: ExtensionAPI) {
 
   // Team membership of this session. verp writes to this socket when the
   // membership changes; a slow poll catches missed nudges.
-  type TeamState = { team: string; name: string; role: string } | null;
+  type TeamState = {
+    team: string;
+    name: string;
+    role: string;
+    prompt: string;
+  } | null;
   let teamState: TeamState = null;
+  let teamFetched = false;
   const socketPath = verpPid ? `/tmp/verp-agent-${verpPid}.sock` : "";
   let server: Server | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
@@ -58,8 +64,17 @@ export default function (pi: ExtensionAPI) {
     if (result.code !== 0) return;
     try {
       teamState = JSON.parse(result.stdout) as TeamState;
+      teamFetched = true;
     } catch {}
   }
+
+  // Team agents get their rules on every run, so joining or leaving a team
+  // takes effect without restarting.
+  pi.on("before_agent_start", async (event, ctx) => {
+    if (!teamFetched) await refreshTeam(ctx);
+    if (!teamState) return;
+    return { systemPrompt: `${event.systemPrompt}\n\n${teamState.prompt}` };
+  });
 
   function listen(ctx: ExtensionContext) {
     if (socketPath) {
