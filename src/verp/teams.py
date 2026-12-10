@@ -2,6 +2,7 @@
 
 import json
 import os
+import socket
 import uuid
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from verp.db import (
     get_all_agents,
     remove_agent,
 )
+from verp.paths import agent_socket_path
 from verp.pi_terminal import cmd_pi
 from verp.status import console
 from verp.time import now_ms
@@ -185,6 +187,39 @@ def cmd_team_tree() -> int:
     return 0
 
 
+def team_state(session_id: str) -> dict[str, str] | None:
+    """The membership of `session_id`, as the pi extension sees it."""
+    teams = all_teams()
+    paths = team_paths(teams)
+    member = next(
+        (m for m in all_members() if m.session_id == session_id), None
+    )
+    if member is None:
+        return None
+    return {
+        "team": paths[member.team_id],
+        "name": member.name,
+        "role": member.role,
+    }
+
+
+def nudge(session_id: str) -> None:
+    """Tell the pi process running `session_id`, if any, to refetch its
+    team state."""
+    agent = next(
+        (a for a in get_all_agents() if a.session_id == session_id), None
+    )
+    if agent is None or agent.verp_pid is None:
+        return
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(1)
+            s.connect(str(agent_socket_path(agent.verp_pid)))
+            s.sendall(b"check\n")
+    except OSError:
+        pass
+
+
 def find_member(address: str) -> tuple[TeamInfo, MemberInfo] | None:
     """Find a member by `<team path>/<member>`, eg. `platform/lead`."""
     team_path, _, name = address.strip("/").rpartition("/")
@@ -291,6 +326,7 @@ def attach_agent(agent: AgentInfo, team_path: str, name: str) -> str | None:
         cwd=agent.directory,
         created_at=now_ms(),
     )
+    nudge(agent.session_id)
     return None
 
 
@@ -358,6 +394,7 @@ def cmd_member_new(team_path: str, session_prefix: str, name: str) -> int:
         cwd=cwd,
         created_at=now_ms(),
     )
+    nudge(session_id)
     print(f"added {short_id(session_id)} as {team_path}/{name}")
     return 0
 
@@ -372,5 +409,6 @@ def cmd_team_detach(address: str) -> int:
         err("leads can't be detached")
         return 1
     delete_member(member.id)
+    nudge(member.session_id)
     print(f"detached {address}")
     return 0

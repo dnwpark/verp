@@ -38,7 +38,7 @@ When adding or removing anything stored in `DATA_DIR`, update the Data section i
   - `_focusers/_wezterm.py` — WezTerm CLI focuser
 - `src/verp/git.py` — git subprocess wrappers
 - `src/verp/monitor.py` — interactive agent monitor TUI (prompt_toolkit)
-- `src/verp/paths.py` — all path constants (`DATA_DIR`, `PI_DIR`)
+- `src/verp/paths.py` — all path constants (`DATA_DIR`, `PI_DIR`) and `agent_socket_path`
 - `src/verp/project.py` — per-project migration logic
 - `src/verp/status.py` — rich-formatted git status display
 - `src/verp/pi_terminal.py` — subprocess launcher and `cmd_pi`
@@ -80,6 +80,7 @@ Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one
 - Members are addressed as `<team path>/<member>`, eg. `platform/lead`.
 - `verp member resume <team>/<name>` runs `verp pi --session-id <id>` in the member's cwd. `--session-id` opens that session or creates it if it was never started. It refuses a member whose agent's `verp_pid` is alive; rows left by a dead `verp pi` are removed.
 - `verp team attach` adds a running agent as a member, and `verp member new --session` adds a saved session by finding `<sessions dir>/*/*_<id>.jsonl` and reading `cwd` from its header line. Both refuse sessions that are already members. Attach refuses ephemeral agents (`agents.ephemeral`, from `--no-session`). `verp team detach` deletes the member row; leads can't be detached.
+- The extension keeps the session's membership (`teamState`), fetched with `verp _pi team_state <session_id>` (JSON or `null`) at session start, every 30s, and whenever something connects to its socket `/tmp/verp-agent-<verp_pid>.sock` (`agent_socket_path`). verp writes `check` to that socket after attach, detach and `member new` (`nudge`).
 - `hook_session_start` runs on every session start and registers the agent as `waiting_prompt` if it has no row yet, so an idle member shows as running.
 - When a process replaces its session (`/new`, `/resume`, fork), `hook_session_start` moves the member on the previous session ID to the new one (`move_member_session`). The extension reads the previous ID from `previousSessionFile` (`<timestamp>_<id>.jsonl`).
 

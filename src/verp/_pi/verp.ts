@@ -8,9 +8,13 @@
  * Loaded via `pi --extension DATA_DIR/pi-extension.ts` by `verp pi`.
  */
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, unlinkSync } from "node:fs";
+import { createServer, type Server } from "node:net";
 import { basename, join } from "node:path";
 
 export default function (pi: ExtensionAPI) {
@@ -36,6 +40,57 @@ export default function (pi: ExtensionAPI) {
     return basename(file, ".jsonl").split("_").slice(1).join("_");
   }
 
+  // Team membership of this session. verp writes to this socket when the
+  // membership changes; a slow poll catches missed nudges.
+  type TeamState = { team: string; name: string; role: string } | null;
+  let teamState: TeamState = null;
+  const socketPath = verpPid ? `/tmp/verp-agent-${verpPid}.sock` : "";
+  let server: Server | undefined;
+  let poll: ReturnType<typeof setInterval> | undefined;
+
+  async function refreshTeam(ctx: ExtensionContext) {
+    const id = sessionId(ctx);
+    if (!id) return;
+    const result = await pi.exec("verp", ["_pi", "team_state", id], {
+      timeout: 10_000,
+    });
+    if (result.code !== 0) return;
+    try {
+      teamState = JSON.parse(result.stdout) as TeamState;
+    } catch {}
+  }
+
+  function listen(ctx: ExtensionContext) {
+    if (socketPath) {
+      try {
+        unlinkSync(socketPath);
+      } catch {}
+      server = createServer((socket) => {
+        socket.on("data", () => {
+          void refreshTeam(ctx);
+          socket.end();
+        });
+        socket.on("error", () => {});
+      });
+      server.on("error", () => {});
+      server.listen(socketPath);
+    }
+    poll = setInterval(() => void refreshTeam(ctx), 30_000);
+    void refreshTeam(ctx);
+  }
+
+  function stopListening() {
+    if (poll) clearInterval(poll);
+    poll = undefined;
+    server?.close();
+    server = undefined;
+    if (socketPath) {
+      try {
+        unlinkSync(socketPath);
+      } catch {}
+    }
+  }
+
   // Registers the agent as soon as pi starts, so an idle session shows as
   // running. `/new`, `/resume` and forks replace the session in the same
   // process; verp moves a team member on the previous session to the new one.
@@ -48,9 +103,11 @@ export default function (pi: ExtensionAPI) {
     if (id) {
       hook("hook_session_start", ...flags, id, ctx.cwd, previous, event.reason);
     }
+    listen(ctx);
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {
+    stopListening();
     const id = sessionId(ctx);
     if (id) hook("hook_session_end", id);
   });
