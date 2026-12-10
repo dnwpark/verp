@@ -330,6 +330,20 @@ def attach_agent(agent: AgentInfo, team_path: str, name: str) -> str | None:
     return None
 
 
+def join_team(session_id: str, address: str) -> str | None:
+    """Attach the agent on `session_id` as `<team>/<name>`. Returns why it
+    can't be attached, if so."""
+    team_path, _, name = address.strip().strip("/").rpartition("/")
+    if not team_path or not name:
+        return f"'{address}' isn't <team>/<name>"
+    agent = next(
+        (a for a in get_all_agents() if a.session_id == session_id), None
+    )
+    if agent is None:
+        return "this session isn't registered with verp"
+    return attach_agent(agent, team_path, name)
+
+
 def cmd_team_attach(team_path: str, fragment: str, name: str) -> int:
     agent = find_one_agent(fragment)
     if isinstance(agent, str):

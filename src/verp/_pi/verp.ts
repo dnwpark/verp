@@ -157,6 +157,44 @@ export default function (pi: ExtensionAPI) {
     return {};
   });
 
+  pi.registerCommand("team", {
+    description: "Join a verp team: /team join <team>/<name>",
+    getArgumentCompletions: async (prefix: string) => {
+      if (!"join ".startsWith(prefix) && !prefix.startsWith("join ")) {
+        return null;
+      }
+      if (!prefix.startsWith("join ")) {
+        return [{ value: "join ", label: "join" }];
+      }
+      const result = await pi.exec("verp", ["_pi", "team_paths"]);
+      if (result.code !== 0) return null;
+      const typed = prefix.slice("join ".length);
+      const items = (JSON.parse(result.stdout) as string[])
+        .filter((path) => path.startsWith(typed))
+        .map((path) => ({ value: `join ${path}/`, label: path }));
+      return items.length > 0 ? items : null;
+    },
+    handler: async (args, ctx) => {
+      const [subcommand, address, ...rest] = args.trim().split(/\s+/);
+      if (subcommand !== "join" || !address || rest.length > 0) {
+        ctx.ui.notify("usage: /team join <team>/<name>", "warning");
+        return;
+      }
+      const result = await pi.exec("verp", [
+        "_pi",
+        "team_join",
+        sessionId(ctx),
+        address,
+      ]);
+      if (result.code === 0) {
+        ctx.ui.notify(result.stdout.trim(), "info");
+      } else {
+        ctx.ui.notify(result.stderr.trim() || "couldn't join the team", "error");
+      }
+      await refreshTeam(ctx);
+    },
+  });
+
   pi.registerShortcut("ctrl+\\", {
     description: "Jump to verp monitor",
     handler: async (ctx) => {

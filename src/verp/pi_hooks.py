@@ -1,4 +1,5 @@
 import json
+import sys
 
 from verp.agent import AgentKind
 from verp.db import (
@@ -158,7 +159,29 @@ def cmd_internal_pi_team_state(session_id: str) -> int:
     return 0
 
 
+def cmd_internal_pi_team_join(session_id: str, address: str) -> int:
+    """`/team join <team>/<name>` from inside pi."""
+    from verp.teams import join_team
+
+    problem = join_team(session_id, address)
+    if problem is not None:
+        print(problem, file=sys.stderr)
+        return 1
+    print(f"joined as {address.strip('/')}")
+    return 0
+
+
+def cmd_internal_pi_team_paths() -> int:
+    from verp.db import all_teams
+    from verp.teams import team_paths
+
+    print(json.dumps(sorted(team_paths(all_teams()).values())))
+    return 0
+
+
 __all__ = [
+    "cmd_internal_pi_team_join",
+    "cmd_internal_pi_team_paths",
     "cmd_internal_pi_team_state",
     "cmd_internal_hook_pi_session_start",
     "cmd_internal_hook_pi_session_end",

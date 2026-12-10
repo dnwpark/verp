@@ -39,7 +39,7 @@ from verp.db import (
     toggle_agent_pin,
 )
 from verp.focus import focus_by_tty, pid_to_tty
-from verp.teams import attach_agent, team_paths
+from verp.teams import join_team, team_paths
 
 _LOCK_FILE = DATA_DIR / "monitor.pid"
 
@@ -479,15 +479,11 @@ class AgentMonitor:
     def _accept_attach(self, buffer: Buffer) -> bool:
         agent = self._attaching
         address = buffer.text.strip().strip("/")
-        team_path, _, name = address.rpartition("/")
         self._close_attach()
         if agent is None:
             return False
-        if not team_path or not name:
-            self._show(f"'{address}' isn't <team>/<name>")
-            return False
-        problem = attach_agent(agent, team_path, name)
-        self._show(problem or f"attached as {team_path}/{name}")
+        problem = join_team(agent.session_id, address)
+        self._show(problem or f"attached as {address}")
         return False
 
     def _show(self, message: str) -> None:
