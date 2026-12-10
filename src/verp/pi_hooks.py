@@ -152,6 +152,21 @@ def cmd_internal_hook_pi_jump(
     return 0
 
 
+def cmd_internal_pi_repos() -> int:
+    """Cloned repos, for completion in pi."""
+    from verp.git import REPO_DIR, is_git_repo
+
+    repos = (
+        sorted(
+            d.name for d in REPO_DIR.iterdir() if d.is_dir() and is_git_repo(d)
+        )
+        if REPO_DIR.exists()
+        else []
+    )
+    print(json.dumps(repos))
+    return 0
+
+
 def cmd_internal_pi_team_state(session_id: str) -> int:
     from verp.teams import team_state
 
@@ -182,6 +197,7 @@ def cmd_internal_pi_team_paths() -> int:
 __all__ = [
     "cmd_internal_pi_team_join",
     "cmd_internal_pi_team_paths",
+    "cmd_internal_pi_repos",
     "cmd_internal_pi_team_state",
     "cmd_internal_hook_pi_session_start",
     "cmd_internal_hook_pi_session_end",

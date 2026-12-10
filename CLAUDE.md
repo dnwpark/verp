@@ -95,7 +95,7 @@ Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one
 
 ## Hook integration
 
-`verp pi` launches pi with `--extension DATA_DIR/pi-extension.ts` and sets `VERP_PID` to the wrapper's PID. The extension calls `verp _pi hook_<event>` on pi lifecycle events (`session_start`, `session_shutdown`, `agent_start`, `agent_settled`, `tool_call`, `tool_result`, `session_before_compact`, `session_compact`), which updates the `agents` table. It also registers `Ctrl+\` to jump to the agent monitor (`hook_jump`) and exposes `pi_dir/skills/` via `resources_discover`.
+`verp pi` launches pi with `--extension DATA_DIR/pi-extension.ts` and sets `VERP_PID` to the wrapper's PID. The extension calls `verp _pi hook_<event>` on pi lifecycle events (`session_start`, `session_shutdown`, `agent_start`, `agent_settled`, `tool_call`, `tool_result`, `session_before_compact`, `session_compact`), which updates the `agents` table. It also registers `/verp-add` and the `project_add_repo` tool, which run `verp add` in the session's cwd (repo completion from `verp _pi repos`), and `Ctrl+\` to jump to the agent monitor (`hook_jump`) and exposes `pi_dir/skills/` via `resources_discover`.
 
 ## Agent status values
 
