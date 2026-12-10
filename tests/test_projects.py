@@ -120,3 +120,9 @@ def test_list_shows_tree(verp: Verp) -> None:
         "    docs",
         "      origin (not pushed)",
     ]
+
+
+def test_pi_repos(verp: Verp) -> None:
+    import json
+
+    assert json.loads(verp("_pi", "repos").stdout) == ["origin"]
