@@ -387,3 +387,32 @@ def test_attach_and_detach_nudge_the_agent(verp: Verp) -> None:
         server.close()
         path.unlink(missing_ok=True)
     assert received == [b"check\n", b"check\n"]
+
+
+def test_team_join_from_pi(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    _start(verp, "abc-1")
+    result = verp("_pi", "team_join", "abc-1", "platform/docs")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "joined as platform/docs"
+    assert _members(verp)[1][:3] == ("docs", "member", "abc-1")
+
+    _start(verp, "def-2")
+    for session, address, error in [
+        ("def-2", "docs", "isn't <team>/<name>"),
+        ("def-2", "nope/x", "no team 'nope'"),
+        ("def-2", "platform/docs", "'platform/docs' already exists"),
+        ("abc-1", "platform/x", "already platform/docs"),
+    ]:
+        result = verp("_pi", "team_join", session, address)
+        assert result.returncode == 1
+        assert error in result.stderr
+    result = verp("_pi", "team_join", "unknown", "platform/x")
+    assert "isn't registered with verp" in result.stderr
+
+
+def test_team_paths(verp: Verp) -> None:
+    assert json.loads(verp("_pi", "team_paths").stdout) == []
+    assert verp("team", "new", "platform").returncode == 0
+    assert verp("team", "new", "infra").returncode == 0
+    assert json.loads(verp("_pi", "team_paths").stdout) == ["infra", "platform"]

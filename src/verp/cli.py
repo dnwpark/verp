@@ -49,6 +49,8 @@ from verp.pi_hooks import (
     cmd_internal_hook_pi_jump,
     cmd_internal_hook_pi_session_end,
     cmd_internal_hook_pi_session_start,
+    cmd_internal_pi_team_join,
+    cmd_internal_pi_team_paths,
     cmd_internal_pi_team_state,
     cmd_internal_hook_pi_tool_call,
     cmd_internal_hook_pi_tool_result,
@@ -225,6 +227,10 @@ def main() -> None:
 
     p_pi_hooks = sub.add_parser("_pi")
     pi_sub = p_pi_hooks.add_subparsers(dest="pi_command", required=True)
+    p_pi_team_join = pi_sub.add_parser("team_join")
+    p_pi_team_join.add_argument("session_id")
+    p_pi_team_join.add_argument("address")
+    pi_sub.add_parser("team_paths")
     p_pi_team_state = pi_sub.add_parser("team_state")
     p_pi_team_state.add_argument("session_id")
     p_pi_hook_session_start = pi_sub.add_parser("hook_session_start")
@@ -331,7 +337,11 @@ def main() -> None:
     elif args.command == "pi":
         sys.exit(cmd_pi(args.args))
     elif args.command == "_pi":
-        if args.pi_command == "team_state":
+        if args.pi_command == "team_join":
+            sys.exit(cmd_internal_pi_team_join(args.session_id, args.address))
+        elif args.pi_command == "team_paths":
+            sys.exit(cmd_internal_pi_team_paths())
+        elif args.pi_command == "team_state":
             sys.exit(cmd_internal_pi_team_state(args.session_id))
         elif args.pi_command == "hook_session_start":
             sys.exit(
