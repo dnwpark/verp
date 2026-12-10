@@ -7,3 +7,8 @@ DATA_DIR = (
     else Path.home() / ".local" / "share" / "verp"
 )
 PI_DIR = DATA_DIR / "pi_dir"
+
+
+def agent_socket_path(verp_pid: int) -> Path:
+    """Socket the pi extension of a `verp pi` process listens on."""
+    return Path(f"/tmp/verp-agent-{verp_pid}.sock")

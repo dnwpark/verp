@@ -1,3 +1,5 @@
+import json
+
 from verp.agent import AgentKind
 from verp.db import (
     AgentStatus,
@@ -149,7 +151,15 @@ def cmd_internal_hook_pi_jump(
     return 0
 
 
+def cmd_internal_pi_team_state(session_id: str) -> int:
+    from verp.teams import team_state
+
+    print(json.dumps(team_state(session_id)))
+    return 0
+
+
 __all__ = [
+    "cmd_internal_pi_team_state",
     "cmd_internal_hook_pi_session_start",
     "cmd_internal_hook_pi_session_end",
     "cmd_internal_hook_pi_agent_start",

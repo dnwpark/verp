@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -334,3 +335,55 @@ def test_attach_refuses_ambiguous_prefix(verp: Verp) -> None:
     result = verp("team", "attach", "platform", "01a25875-f082", "--name", "x")
     assert result.returncode == 0, result.stderr
     assert "attached 01a25875 as platform/x" in result.stdout
+
+
+def test_team_state(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    state = verp("_pi", "team_state", lead)
+    assert json.loads(state.stdout) == {
+        "team": "platform",
+        "name": "lead",
+        "role": "lead",
+    }
+    assert json.loads(verp("_pi", "team_state", "other").stdout) is None
+
+
+def test_attach_and_detach_nudge_the_agent(verp: Verp) -> None:
+    import socket
+    import threading
+
+    from verp.paths import agent_socket_path
+
+    pid = 2_000_000_000 + os.getpid()
+    path = agent_socket_path(pid)
+    path.unlink(missing_ok=True)
+    received: list[bytes] = []
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(path))
+    server.listen()
+    server.settimeout(10)
+
+    def accept(count: int) -> None:
+        for _ in range(count):
+            conn, _ = server.accept()
+            with conn:
+                received.append(conn.recv(100))
+
+    thread = threading.Thread(target=accept, args=(2,))
+    thread.start()
+    try:
+        assert verp("team", "new", "platform").returncode == 0
+        _start(verp, "abc-1")
+        with _db(verp) as conn:
+            conn.execute("UPDATE agents SET verp_pid = ?", (pid,))
+        assert (
+            verp("team", "attach", "platform", "abc", "--name", "x").returncode
+            == 0
+        )
+        assert verp("team", "detach", "platform/x").returncode == 0
+        thread.join(timeout=10)
+    finally:
+        server.close()
+        path.unlink(missing_ok=True)
+    assert received == [b"check\n", b"check\n"]
