@@ -1,12 +1,20 @@
 # verp — agent notes
 
+## Development checkout
+
+The installed `verp` is an editable install (`uv tool install -e .`) from the main checkout, and it is live: every running `verp pi` session calls it for its hooks, and every call runs the startup migrations (`init_db`, `init_pi_dir`) against the real `DATA_DIR`. Whatever is in that checkout's working tree, including half-finished edits and unmerged branches, is deployed the moment any hook fires. A broken `verp.ts` gets copied to `DATA_DIR/pi-extension.ts` and the version is recorded, so pi then fails to load the extension until it is redeployed by hand.
+
+So:
+- Keep the main checkout on `main`, and only update it by pulling merged work.
+- Do all branch work in a separate git worktree (eg. `git worktree add ../verp-dev <branch>`), with its own environment (`uv sync`).
+- Never run `uv tool install` from a development worktree or a feature branch.
+- For end-to-end runs, put the worktree's `.venv/bin` first on `PATH` so `verp` (and the pi extension's calls to it) use the development code, and always set `VERP_DATA_DIR` to a temporary directory.
+
 ## After any code change
 
 ```bash
-uv run black src/ && uv run mypy src/ && uv tool install -e .
+uv run black src/ && uv run mypy src/ && uv run pytest
 ```
-
-Run tests with `uv run pytest`.
 
 When adding a new source file, update the file list in both `CLAUDE.md` and `README.md`.
 
