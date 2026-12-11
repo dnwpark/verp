@@ -117,7 +117,7 @@ In the Agents view, each row shows:
 
 Agents that are team members also show their team and name, eg. `platform/lead`.
 
-The Teams view shows each team with its members and subteams. Leads are marked with ★ and stopped members are greyed out.
+The Teams view shows each team with its members and subteams. Leads are marked with ★ and stopped members are greyed out. Detached members are archived and hidden by default.
 
 **Keybindings:**
 | Key | Action |
@@ -130,6 +130,7 @@ The Teams view shows each team with its members and subteams. Leads are marked w
 | `p` | Toggle pause/unpause on selected agent (Agents view) |
 | `P` | Toggle pin/unpin on selected agent (Agents view) |
 | `Delete` | Clear selected agent entry, see `verp agent clear` (Agents view) |
+| `A` | Show or hide archived members (Teams view) |
 | `q` / `Ctrl+C` | Quit |
 
 Pinned agents sort to the top of the list. Their session ID, directory, and status are displayed in **bold** to distinguish them from unpinned agents.

@@ -248,12 +248,37 @@ def test_attach_and_detach(verp: Verp) -> None:
 
     result = verp("team", "detach", "platform/docs")
     assert result.returncode == 0
-    assert len(_members(verp)) == 1
-    # The name can be reused.
+    # The member is archived, not deleted.
+    with _db(verp) as conn:
+        row = conn.execute(
+            "SELECT * FROM members WHERE name = 'docs'"
+        ).fetchone()
+        assert row["archived_at"] is not None
+    assert "docs" not in verp("team", "tree").stdout
+    assert "1 member" in verp("team", "list").stdout
+    state = verp("_pi", "team_state", "abc12345-0000")
+    assert state.stdout.strip() == "null"
+    assert verp("team", "detach", "platform/docs").returncode == 1
+
+    # The session and the name can both join again.
     assert (
         verp("team", "attach", "platform", "abc", "--name", "docs").returncode
         == 0
     )
+    assert len(_members(verp)) == 3
+    assert "docs  waiting_prompt" in verp("team", "tree").stdout
+
+
+def test_archived_member_keeps_its_session(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    _start(verp, "abc-1")
+    assert (
+        verp("team", "attach", "platform", "abc", "--name", "docs").returncode
+        == 0
+    )
+    assert verp("team", "detach", "platform/docs").returncode == 0
+    verp("_pi", "hook_session_start", "new-1", "/x", "abc-1", "new", "0")
+    assert _members(verp)[1][2] == "abc-1"
 
 
 def test_attach_errors(verp: Verp) -> None:

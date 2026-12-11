@@ -22,9 +22,9 @@ from verp.db import (
     TeamInfo,
     add_member,
     add_team,
+    archive_member,
     all_members,
     all_teams,
-    delete_member,
     get_all_agents,
     remove_agent,
 )
@@ -436,7 +436,7 @@ def cmd_team_detach(address: str) -> int:
     if member.role == MemberRole.LEAD:
         err("leads can't be detached")
         return 1
-    delete_member(member.id)
+    archive_member(member.id, now_ms())
     nudge(member.session_id)
     print(f"detached {address}")
     return 0

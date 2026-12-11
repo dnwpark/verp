@@ -130,8 +130,8 @@ def team_tree_rows(
     members: list[MemberInfo],
     agents: list[AgentInfo],
 ) -> list[TeamRow | MemberRow]:
-    """Teams view rows: each team, then its members (lead first), then its
-    subteams."""
+    """Teams view rows: each team, then its members (lead first, archived
+    last), then its subteams."""
     by_session = {a.session_id: a for a in agents}
     rows: list[TeamRow | MemberRow] = []
 
@@ -139,7 +139,11 @@ def team_tree_rows(
         rows.append(TeamRow(team, depth))
         for member in sorted(
             (m for m in members if m.team_id == team.id),
-            key=lambda m: (m.role != MemberRole.LEAD, m.name),
+            key=lambda m: (
+                m.archived_at is not None,
+                m.role != MemberRole.LEAD,
+                m.name,
+            ),
         ):
             rows.append(
                 MemberRow(member, by_session.get(member.session_id), depth + 1)
@@ -163,6 +167,7 @@ class AgentMonitor:
         self._member_addresses: dict[str, str] = {}
         self._team_rows: list[TeamRow | MemberRow] = []
         self._view = "agents"
+        self._show_archived = False
         self._selected: int | None = None
         # The agent being attached via `a`, while its prompt is open.
         self._attaching: AgentInfo | None = None
@@ -260,6 +265,8 @@ class AgentMonitor:
             return r.agent.directory if r.agent else r.member.cwd
 
         def status(r: MemberRow) -> str:
+            if r.member.archived_at is not None:
+                return "archived"
             if r.agent is None:
                 return "stopped"
             if r.agent.tool:
@@ -294,7 +301,8 @@ class AgentMonitor:
             row = "reverse " if sel else ""
             handler = self._row_mouse_handler(index)
             index += 1
-            stopped = r.agent is None
+            archived = r.member.archived_at is not None
+            stopped = r.agent is None or archived
             dim = "fg:grey " if stopped else ""
 
             mark = "★ " if r.member.role == MemberRole.LEAD else "  "
@@ -313,17 +321,20 @@ class AgentMonitor:
             status_str = status(r)
             status_style = (
                 "fg:grey"
-                if r.agent is None
+                if stopped or r.agent is None
                 else _STATUS_STYLE.get(r.agent.status, "")
             )
             result.append((row + status_style, status_str, handler))
-            if r.agent is not None:
+            age_from = (
+                r.member.archived_at
+                if archived
+                else None if r.agent is None else r.agent.updated_at
+            )
+            if age_from is not None:
                 result.append(
                     (row, " " * (status_w - len(status_str) + 2), handler)
                 )
-                result.append(
-                    (row + "fg:grey", format_age(r.agent.updated_at), handler)
-                )
+                result.append((row + "fg:grey", format_age(age_from), handler))
             result.append(("", "\n"))
         return result
 
@@ -351,7 +362,8 @@ class AgentMonitor:
         if self._message is not None:
             return [("class:status-bar", f"  {self._message}")]
         if self._view == "teams":
-            keys = "  Tab agents   ↑↓ navigate   Enter focus   q quit"
+            archived = "hide" if self._show_archived else "show"
+            keys = f"  Tab agents   ↑↓ navigate   Enter focus   A {archived} archived   q quit"
         else:
             keys = "  Tab teams   ↑↓ navigate   Enter focus   a attach   p pause/unpause   P pin/unpin   Del clear   q quit"
         return [("class:status-bar", keys)]
@@ -397,6 +409,12 @@ class AgentMonitor:
         @kb.add("a", filter=browsing)
         def _attach(event: KeyPressEvent) -> None:
             self._open_attach()
+
+        @kb.add("A", filter=browsing)
+        def _archived(event: KeyPressEvent) -> None:
+            if self._view == "teams":
+                self._show_archived = not self._show_archived
+                self._selected = None
 
         @kb.add("enter", filter=browsing)
         def _enter(event: KeyPressEvent) -> None:
@@ -529,11 +547,13 @@ class AgentMonitor:
         while True:
             agents = self._sorted_agents(get_all_agents())
             teams = all_teams()
-            members = all_members()
+            members = all_members(include_archived=self._show_archived)
             paths = team_paths(teams)
             self._agents = agents
             self._member_addresses = {
-                m.session_id: f"{paths[m.team_id]}/{m.name}" for m in members
+                m.session_id: f"{paths[m.team_id]}/{m.name}"
+                for m in members
+                if m.archived_at is None
             }
             self._team_rows = team_tree_rows(teams, members, agents)
             if (

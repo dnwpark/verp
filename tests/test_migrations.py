@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from verp.db import SCHEMA_VERSION, _VERSIONS_DIR, init_db
+from verp.db import _MIGRATIONS, SCHEMA_VERSION, _VERSIONS_DIR, init_db
 
 
 def _columns(
@@ -95,6 +95,7 @@ def test_migrate_from_zero(data_dir: Path) -> None:
             ("session_id", "TEXT", True),
             ("cwd", "TEXT", True),
             ("created_at", "INTEGER", True),
+            ("archived_at", "INTEGER", False),
         ]
         assert _pk(conn, "members") == {"id"}
 
@@ -118,6 +119,55 @@ def test_migrate_from_zero(data_dir: Path) -> None:
         }
         assert actual == expected
 
+    finally:
+        conn.close()
+
+
+def test_migrate_members_to_v27(data_dir: Path) -> None:
+    conn = sqlite3.connect(data_dir / "verp.db")
+    for version in range(1, 27):
+        with conn:
+            _MIGRATIONS[version](conn, data_dir)
+    conn.execute("PRAGMA user_version = 26")
+    with conn:
+        conn.execute(
+            "INSERT INTO teams (name, root_dir, created_at)"
+            " VALUES ('platform', '/w', 1)"
+        )
+        conn.execute(
+            "INSERT INTO members"
+            " (team_id, name, role, session_id, cwd, created_at)"
+            " VALUES (1, 'lead', 'lead', 's1', '/w/platform/_', 2)"
+        )
+    conn.close()
+
+    conn = init_db(data_dir)
+    try:
+        row = conn.execute("SELECT * FROM members").fetchone()
+        assert tuple(row) == (
+            1,
+            1,
+            "lead",
+            "lead",
+            "s1",
+            "/w/platform/_",
+            2,
+            None,
+        )
+        # Archived members don't hold their name or session.
+        with conn:
+            conn.execute("UPDATE members SET archived_at = 3")
+            conn.execute(
+                "INSERT INTO members"
+                " (team_id, name, role, session_id, cwd, created_at)"
+                " VALUES (1, 'lead', 'lead', 's1', '/w/platform/_', 4)"
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO members"
+                " (team_id, name, role, session_id, cwd, created_at)"
+                " VALUES (1, 'lead', 'member', 's2', '/w', 5)"
+            )
     finally:
         conn.close()
 
