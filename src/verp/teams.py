@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import string
 import uuid
 from pathlib import Path
 
@@ -187,6 +188,18 @@ def cmd_team_tree() -> int:
     return 0
 
 
+_PROMPTS_DIR = Path(__file__).parent / "_prompts"
+
+
+def team_prompt(member: MemberInfo, team_path: str) -> str:
+    """System prompt section for a team agent, added on every run."""
+    name = "team_lead" if member.role == MemberRole.LEAD else "team_member"
+    template = string.Template((_PROMPTS_DIR / f"{name}.md").read_text())
+    return template.substitute(
+        team_path=team_path, name=member.name, cwd=member.cwd
+    ).rstrip()
+
+
 def team_state(session_id: str) -> dict[str, str] | None:
     """The membership of `session_id`, as the pi extension sees it."""
     teams = all_teams()
@@ -200,6 +213,7 @@ def team_state(session_id: str) -> dict[str, str] | None:
         "team": paths[member.team_id],
         "name": member.name,
         "role": member.role,
+        "prompt": team_prompt(member, paths[member.team_id]),
     }
 
 

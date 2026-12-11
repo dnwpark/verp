@@ -171,7 +171,7 @@ verp team detach <team>/<name>                        # Take a member out of its
 verp member resume <team>/<name>  # Start a member's pi session in this terminal
 ```
 
-Inside a `verp pi` session, `/team join <team>/<name>` attaches the session itself. Sessions started with `--no-session` can't join a team because they can't be resumed.
+Inside a `verp pi` session, `/team join <team>/<name>` attaches the session itself. Team members get their role's rules in the system prompt. Sessions started with `--no-session` can't join a team because they can't be resumed.
 
 A team's projects live in a folder named after the team. The lead works in `<name>/_` and other members get their own projects beside it.
 
@@ -212,6 +212,7 @@ All persistent state lives in `DATA_DIR` (`~/.local/share/verp/`):
 | `src/verp/project.py` | Project migration logic for config updates |
 | `src/verp/_versions/` | Versioned files deployed by historical schema migrations |
 | `src/verp/focus/` | Terminal window focus module (extensible, platform/terminal dispatch) |
+| `src/verp/_prompts/` | System prompt sections for team agents |
 | `src/verp/_pi/` | Bundled pi extension (`verp.ts`) and managed skills (`skills/`) |
 
 ### Schema migrations

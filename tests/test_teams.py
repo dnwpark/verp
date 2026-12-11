@@ -340,12 +340,17 @@ def test_attach_refuses_ambiguous_prefix(verp: Verp) -> None:
 def test_team_state(verp: Verp) -> None:
     assert verp("team", "new", "platform").returncode == 0
     lead = _lead_session(verp)
-    state = verp("_pi", "team_state", lead)
-    assert json.loads(state.stdout) == {
+    state = json.loads(verp("_pi", "team_state", lead).stdout)
+    assert {k: state[k] for k in ["team", "name", "role"]} == {
         "team": "platform",
         "name": "lead",
         "role": "lead",
     }
+    assert "You are the lead of the verp team `platform`" in state["prompt"]
+    assert "Never commit or push." in state["prompt"]
+    assert "Don't run any other state-modifying git commands" in state["prompt"]
+    assert "## Writing briefs" in state["prompt"]
+    assert "$" not in state["prompt"]
     assert json.loads(verp("_pi", "team_state", "other").stdout) is None
 
 
@@ -416,3 +421,24 @@ def test_team_paths(verp: Verp) -> None:
     assert verp("team", "new", "platform").returncode == 0
     assert verp("team", "new", "infra").returncode == 0
     assert json.loads(verp("_pi", "team_paths").stdout) == ["infra", "platform"]
+
+
+def test_member_prompt(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    _start(verp, "abc-1")
+    assert verp("_pi", "team_join", "abc-1", "platform/docs").returncode == 0
+    prompt = json.loads(verp("_pi", "team_state", "abc-1").stdout)["prompt"]
+    assert "You are `docs`, a member of the verp team `platform`" in prompt
+    assert "Your lead is `platform/lead`" in prompt
+    assert "your own verp project at /w/x." in prompt
+    assert prompt.startswith("<team>\n") and prompt.endswith("\n</team>")
+    assert "without permission" not in prompt
+    assert "gh pr create --draft" in prompt
+    assert "end each run with a short summary" in prompt
+    assert "$" not in prompt
+
+
+def test_skills_are_deployed(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    skills = work.parent / "data" / "pi_dir" / "skills"
+    assert [p.name for p in skills.iterdir()] == [".gitkeep"]
