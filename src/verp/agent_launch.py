@@ -13,11 +13,7 @@ def get_project_system_prompt() -> str | None:
             f"You are working inside a verp project named "
             f"'{project_info.name}' at {project_info.path}."
         )
-    lines.append(
-        "Do not run state modifying git commands without my explicit "
-        "permission."
-    )
-    return "\n".join(lines)
+    return "\n".join(lines) if lines else None
 
 
 def agent_env() -> dict[str, str]:

@@ -348,6 +348,7 @@ def test_team_state(verp: Verp) -> None:
     }
     assert "You are the lead of the verp team `platform`" in state["prompt"]
     assert "never commit or push" in state["prompt"]
+    assert "Don't run any other state-modifying git commands" in state["prompt"]
     assert json.loads(verp("_pi", "team_state", "other").stdout) is None
 
 
@@ -428,7 +429,7 @@ def test_member_prompt(verp: Verp) -> None:
     assert "You are `docs`, a member of the verp team `platform`" in prompt
     assert "Your lead is `platform/lead`" in prompt
     assert "Work only in your own working directory, /w/x, and its" in prompt
-    assert "doesn't apply to you" in prompt
+    assert "without permission" not in prompt
     assert "gh pr create --draft" in prompt
     assert "End each run with a short summary" in prompt
 

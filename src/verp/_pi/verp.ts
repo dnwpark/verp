@@ -68,12 +68,16 @@ export default function (pi: ExtensionAPI) {
     } catch {}
   }
 
-  // Team agents get their rules on every run, so joining or leaving a team
-  // takes effect without restarting.
+  // Rules that depend on team membership, added on every run so joining or
+  // leaving a team takes effect without restarting. If the membership can't
+  // be fetched, the session gets the default rules.
+  const defaultPrompt =
+    "Do not run state modifying git commands without my explicit permission.";
+
   pi.on("before_agent_start", async (event, ctx) => {
     if (!teamFetched) await refreshTeam(ctx);
-    if (!teamState) return;
-    return { systemPrompt: `${event.systemPrompt}\n\n${teamState.prompt}` };
+    const prompt = teamState ? teamState.prompt : defaultPrompt;
+    return { systemPrompt: `${event.systemPrompt}\n\n${prompt}` };
   });
 
   function listen(ctx: ExtensionContext) {

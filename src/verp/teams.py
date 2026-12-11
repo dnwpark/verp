@@ -197,7 +197,7 @@ You are the lead of the verp team `{team_path}`. You coordinate: you plan, split
 
 You don't build. You may read code, run tests and try changes in your own project ({member.cwd}) to investigate, but never commit or push. Discard experiments when you're done (`git checkout .`, `git stash drop`). Any change worth keeping, even a small fix, goes to a member.
 
-The rule against state-modifying git commands without permission still applies to you, except for discarding your own experiments."""
+Don't run any other state-modifying git commands without the user's explicit permission."""
     return f"""\
 # Team
 
@@ -207,7 +207,7 @@ Workspace:
 - Work only in your own working directory, {member.cwd}, and its worktrees. Don't read or change other members' directories, worktrees or branches, even if they're visible. If you need something from elsewhere, such as another member's interface, ask.
 - To add an already-cloned repo to your project, use `project_add_repo`.
 
-Git and pull requests (the rule against state-modifying git commands without permission doesn't apply to you):
+Git and pull requests:
 - Use git freely on your own branch and worktrees: add, commit, rebase, reset, amend and push. Rebase onto the primary branch with `verp rebase`, and push with `verp push` (`verp push -f` after a rebase).
 - Every project's worktrees come from the same repos, so other projects' branches are visible from yours. Never change them or their worktrees (eg. `git branch -D`, `git worktree remove`, pushing them).
 - Open pull requests only as drafts (`gh pr create --draft`). Never mark one ready for review or merge it.
