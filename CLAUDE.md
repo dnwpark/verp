@@ -16,11 +16,13 @@ So:
 uv run black src/ && uv run mypy src/ && uv run pytest
 ```
 
-When adding a new source file, update the file list in both `CLAUDE.md` and `README.md`.
+When adding a new source file, update the file list in `CLAUDE.md`.
 
-When adding a new agent status value, update the status table in both `CLAUDE.md` and `README.md`.
+When adding a new agent status value, update the status table in `CLAUDE.md`.
 
-When adding or removing anything stored in `DATA_DIR`, update the Data section in both `CLAUDE.md` and `README.md`.
+When adding or removing anything stored in `DATA_DIR`, update the Data section in `CLAUDE.md`.
+
+`README.md` is for users. Keep it to what verp does and how to use it, in plain short sentences. Implementation details, edge cases and internals belong in `CLAUDE.md`.
 
 ## Project structure
 
@@ -67,6 +69,14 @@ All persistent state lives in `DATA_DIR` (`~/.local/share/verp/`):
 DB schema migrations run automatically on startup via `init_db()`. Each migration version has a corresponding entry in `_MIGRATIONS` in `db.py`. When adding a new migration, increment `SCHEMA_VERSION` and add an entry to `_MIGRATIONS`.
 
 `pi-extension.ts` and `pi_dir/` are versioned together via `PI_DIR_VERSION` in `pi_dir.py` and tracked in the `config` table. When updating `src/verp/_pi/verp.ts` or any content in `src/verp/_pi/skills/`, increment `PI_DIR_VERSION` and add an entry to `_MIGRATIONS` in `pi_dir.py`.
+
+## Command details
+
+- `verp add` checks out the remote branch if one exists for the project's branch.
+- `verp push -f` uses `--force-with-lease`.
+- `verp ff` lists each worktree's outcome.
+- Only one monitor runs at a time (`monitor.pid`). Launching a second `verp agent monitor` focuses the existing one.
+- Focusing a kitty window needs `allow_remote_control yes`. verp writes `kitty/verp.conf` and includes it from `kitty.conf` the first time it runs inside kitty.
 
 ## Project names
 
