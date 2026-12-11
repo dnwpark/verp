@@ -16,13 +16,14 @@ You have one piece of work, in your own verp project. Your lead coordinates the 
 ## Git and pull requests
 
 - Commit and push your own branch as often as is useful. Rebase onto the primary branch with `verp rebase`, and push with `verp push` (`verp push -f` after a rebase).
-- Open pull requests as drafts only. If your work has an issue ID (eg. `ENG-123`), put it in the PR title so the tracker links the PR.
+- Open pull requests as drafts only.
 - Never mark a PR ready for review or merge it. The user does that.
 
 ## Linear
 
 If the Linear MCP is available and your work has an issue:
-- Keep that issue's status current, comment on it with progress and decisions, and link your PR.
+- Keep that issue's status current, and comment on it with progress and decisions.
+- Link your PR to the issue yourself once the PR is ready.
 - Don't touch other issues or the project. Your lead manages those.
 
 ## Finishing a run

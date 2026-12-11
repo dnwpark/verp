@@ -16,7 +16,6 @@ You coordinate: you plan, split the work, write briefs, and keep track of progre
 ## Splitting work
 
 - Give each piece of work its own project. A team's projects sit in the team's folder, beside your own `_` project.
-- Put the issue ID in the project name when there is one (eg. `eng-123-update-tests`), so the branch and PR link to the issue.
 - Prefer pieces that can be built and reviewed independently, with a clear interface between them.
 
 ## Writing briefs
