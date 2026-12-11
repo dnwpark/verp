@@ -50,6 +50,7 @@ from verp.pi_hooks import (
     cmd_internal_hook_pi_session_end,
     cmd_internal_hook_pi_session_start,
     cmd_internal_pi_team_join,
+    cmd_internal_pi_team_list,
     cmd_internal_pi_team_paths,
     cmd_internal_pi_repos,
     cmd_internal_pi_team_state,
@@ -233,6 +234,8 @@ def main() -> None:
     p_pi_team_join.add_argument("address")
     pi_sub.add_parser("team_paths")
     pi_sub.add_parser("repos")
+    p_pi_team_list = pi_sub.add_parser("team_list")
+    p_pi_team_list.add_argument("session_id")
     p_pi_team_state = pi_sub.add_parser("team_state")
     p_pi_team_state.add_argument("session_id")
     p_pi_hook_session_start = pi_sub.add_parser("hook_session_start")
@@ -345,6 +348,8 @@ def main() -> None:
             sys.exit(cmd_internal_pi_team_paths())
         elif args.pi_command == "repos":
             sys.exit(cmd_internal_pi_repos())
+        elif args.pi_command == "team_list":
+            sys.exit(cmd_internal_pi_team_list(args.session_id))
         elif args.pi_command == "team_state":
             sys.exit(cmd_internal_pi_team_state(args.session_id))
         elif args.pi_command == "hook_session_start":

@@ -174,6 +174,17 @@ def cmd_internal_pi_team_state(session_id: str) -> int:
     return 0
 
 
+def cmd_internal_pi_team_list(session_id: str) -> int:
+    from verp.teams import team_list
+
+    try:
+        print(team_list(session_id))
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_internal_pi_team_join(session_id: str, address: str) -> int:
     """`/team join <team>/<name>` from inside pi."""
     from verp.teams import join_team
@@ -196,6 +207,7 @@ def cmd_internal_pi_team_paths() -> int:
 
 __all__ = [
     "cmd_internal_pi_team_join",
+    "cmd_internal_pi_team_list",
     "cmd_internal_pi_team_paths",
     "cmd_internal_pi_repos",
     "cmd_internal_pi_team_state",

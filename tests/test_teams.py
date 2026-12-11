@@ -379,6 +379,68 @@ def test_team_state(verp: Verp) -> None:
     assert json.loads(verp("_pi", "team_state", "other").stdout) is None
 
 
+def test_team_tools_by_role(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    lead = json.loads(verp("_pi", "team_state", _lead_session(verp)).stdout)
+    assert lead["tools"] == ["team_list"]
+    _start(verp, "abc-1")
+    assert (
+        verp("team", "attach", "platform", "abc", "--name", "docs").returncode
+        == 0
+    )
+    member = json.loads(verp("_pi", "team_state", "abc-1").stdout)
+    assert member["tools"] == []
+
+
+def test_team_list(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    assert verp("_pi", "team_list", lead).stdout.strip() == (
+        "platform has no members yet."
+    )
+
+    _start(verp, "abc-1")
+    _start(verp, "def-1")
+    assert (
+        verp("team", "attach", "platform", "abc", "--name", "docs").returncode
+        == 0
+    )
+    assert (
+        verp("team", "attach", "platform", "def", "--name", "api").returncode
+        == 0
+    )
+    verp("_pi", "hook_session_end", "def-1", "0")
+    assert verp("team", "new", "infra").returncode == 0
+    # A subteam's lead is listed; its members and other teams aren't.
+    with _db(verp) as conn:
+        conn.execute(
+            "INSERT INTO teams (name, parent_team_id, root_dir, created_at)"
+            " VALUES ('user-auth', 1, '/w', 0)"
+        )
+        conn.execute(
+            "INSERT INTO members (team_id, name, role, session_id, cwd,"
+            " created_at) VALUES (3, 'lead', 'lead', 'sub-lead', '/w/ua', 0),"
+            " (3, 'ui', 'member', 'sub-ui', '/w/ui', 0)"
+        )
+
+    lines = verp("_pi", "team_list", lead).stdout.splitlines()
+    assert [l.split()[:2] for l in lines] == [
+        ["platform/api", "stopped"],
+        ["platform/docs", "waiting_prompt"],
+        ["platform/user-auth/lead", "stopped"],
+    ]
+    assert lines[0].endswith("  /w/x")
+    assert "ago" in lines[1]
+
+    assert verp("team", "detach", "platform/api").returncode == 0
+    assert "platform/api" not in verp("_pi", "team_list", lead).stdout
+
+    result = verp("_pi", "team_list", "abc-1")
+    assert result.returncode == 1
+    assert "only available to team leads" in result.stderr
+    assert verp("_pi", "team_list", "nobody").returncode == 1
+
+
 def test_attach_and_detach_nudge_the_agent(verp: Verp) -> None:
     import socket
     import threading
