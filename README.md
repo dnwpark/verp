@@ -72,8 +72,6 @@ Run pi through verp to track it.
 verp pi [args...]
 ```
 
-Inside the session, `/verp-add <repo>...` adds repos to the current project.
-
 ```bash
 verp agent list             # List running agents
 verp agent monitor          # Open the agent monitor
@@ -82,6 +80,15 @@ verp agent clear <id>       # Remove an agent that didn't exit cleanly
 ```
 
 An `<id>` can be the start of a session ID, like the 8 characters the monitor shows.
+
+### Commands in pi
+
+verp adds these commands to `verp pi` sessions.
+
+```
+/verp-add <repo>...         # Add repos to the current project
+/team join <team>/<name>    # Add this session to a team
+```
 
 ### Agent monitor
 
@@ -117,8 +124,6 @@ verp member new <team> --session <id> --name <name>   # Add a saved pi session t
 verp team detach <team>/<name>                        # Take a member out of its team
 verp member resume <team>/<name>                      # Resume a member in this terminal
 ```
-
-Inside a `verp pi` session, `/team join <team>/<name>` adds that session to a team.
 
 A team's projects live in a folder named after the team. The lead works in `<name>/_` and each member gets its own project beside it.
 
