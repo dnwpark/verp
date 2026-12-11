@@ -129,8 +129,4 @@ A team's projects live in a folder named after the team. The lead works in `<nam
 
 ## Development
 
-After any code change:
-
-```bash
-uv run black src/ && uv run mypy src/ && uv tool install -e .
-```
+See [CLAUDE.md](CLAUDE.md) for how verp works and how to work on it.
