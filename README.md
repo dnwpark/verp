@@ -34,12 +34,9 @@ git config --global verp.prefix "yourname/"
 ```bash
 verp new <name> [repos...]  # Create a project in the current directory
 verp list                   # List projects
-verp pull                   # Fetch the latest changes
 ```
 
 Project names can be nested, so `verp new platform/auth` creates `platform/auth/` on the branch `platform/auth`. Names starting with `_` are reserved for verp.
-
-`verp pull` fetches the latest changes without touching your branches. In a worktree it only fetches that worktree's repo. In a project it fetches the project's repos. Anywhere else it fetches every repo. Add `--project` to fetch the whole project from one of its worktrees, or `--all` to fetch every repo. Use `verp ff` or `verp rebase` to bring the changes into your branch.
 
 **Inside a project directory:**
 
@@ -54,8 +51,11 @@ verp delete                 # Delete the project
 **Inside a project directory or worktree:**
 
 ```bash
+verp pull                   # Fetch the latest changes
 verp ff                     # Fast-forward the project's worktrees, or just this one in a worktree
 ```
+
+`verp pull` fetches the latest changes without touching your branches. In a worktree it only fetches that worktree's repo. In a project it fetches the project's repos. Anywhere else it fetches every repo. Add `--project` to fetch the whole project from one of its worktrees, or `--all` to fetch every repo. Use `verp ff` or `verp rebase` to bring the changes into your branch.
 
 **Inside a worktree:**
 
