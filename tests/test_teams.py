@@ -430,10 +430,11 @@ def test_member_prompt(verp: Verp) -> None:
     prompt = json.loads(verp("_pi", "team_state", "abc-1").stdout)["prompt"]
     assert "You are `docs`, a member of the verp team `platform`" in prompt
     assert "Your lead is `platform/lead`" in prompt
-    assert "Work only in your own working directory, /w/x, and its" in prompt
+    assert "your own verp project at /w/x." in prompt
+    assert prompt.startswith("<team>\n") and prompt.endswith("\n</team>")
     assert "without permission" not in prompt
     assert "gh pr create --draft" in prompt
-    assert "End each run with a short summary" in prompt
+    assert "end each run with a short summary" in prompt
     assert "$" not in prompt
 
 
