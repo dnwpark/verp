@@ -4,7 +4,7 @@ verp manages projects that span several git repositories. A project checks out o
 
 ## Installation
 
-verp needs Python 3.11 or later and [uv](https://github.com/astral-sh/uv).
+Requires Python 3.11+ and [uv](https://github.com/astral-sh/uv).
 
 ```bash
 git clone <this-repo>
