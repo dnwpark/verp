@@ -427,14 +427,15 @@ def test_member_prompt(verp: Verp) -> None:
     prompt = json.loads(verp("_pi", "team_state", "abc-1").stdout)["prompt"]
     assert "You are `docs`, a member of the verp team `platform`" in prompt
     assert "Your lead is `platform/lead`" in prompt
-    assert "Work only in your own working directory, /w/x." in prompt
+    assert "Work only in your own working directory, /w/x, and its" in prompt
     assert "doesn't apply to you" in prompt
     assert "gh pr create --draft" in prompt
+    assert "End each run with a short summary" in prompt
 
 
 def test_skills_are_deployed(verp: Verp) -> None:
     work: Path = verp.work  # type: ignore[attr-defined]
     skills = work.parent / "data" / "pi_dir" / "skills"
-    for name in ["team-lead", "team-member"]:
-        text = (skills / name / "SKILL.md").read_text()
-        assert text.startswith(f"---\nname: {name}\n")
+    assert sorted(p.name for p in skills.iterdir()) == ["team-lead"]
+    text = (skills / "team-lead" / "SKILL.md").read_text()
+    assert text.startswith("---\nname: team-lead\n")

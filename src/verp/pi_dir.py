@@ -123,7 +123,7 @@ def _migrate_to_v14(conn: sqlite3.Connection) -> None:
 
 def _migrate_to_v15(conn: sqlite3.Connection) -> None:
     # Redeploy updated verp.ts (team rules in the system prompt) and the
-    # skills directory (team-lead and team-member skills).
+    # skills directory (team-lead skill).
     src = _PI_PACKAGE_DIR / "verp.ts"
     dest = DATA_DIR / "pi-extension.ts"
     shutil.copy2(src, dest)

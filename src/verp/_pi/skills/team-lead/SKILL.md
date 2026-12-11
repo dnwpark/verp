@@ -1,17 +1,9 @@
 ---
 name: team-lead
-description: How to lead a verp team. Use when your system prompt says you are the lead of a verp team, before planning or handing out work.
+description: How to split work and write briefs as the lead of a verp team. Use when your system prompt says you are a verp team lead, before splitting work or writing briefs.
 ---
 
 # Leading a team
-
-You coordinate: you plan, split the work, write briefs, and keep track of progress. Members do the building, each in their own verp project.
-
-## Investigate, don't build
-
-- Read code and run tests in your own project to understand the work.
-- Try changes only to learn something, then discard them (`git checkout .`, `git stash drop`). Never commit or push.
-- Anything worth keeping, even a small fix, goes into a brief for a member.
 
 ## Splitting work
 
