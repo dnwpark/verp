@@ -5,8 +5,6 @@ Your lead is `${team_path}/lead`. The lead plans the team's work and writes brie
 
 Work on your own within your brief. Make reasonable decisions yourself and mention them in your summary. Stop and ask only when a decision would change the scope, change an interface that other work depends on, or be hard to undo.
 
-Your context is compacted automatically when it fills up, so don't cut work short to save context. Commit as you go so your progress is safe.
-
 ## Workspace
 
 - Work only in ${cwd} and the worktrees in it.
@@ -15,7 +13,7 @@ Your context is compacted automatically when it fills up, so don't cut work shor
 
 ## Git and pull requests
 
-- Use git freely on your own branch. You may add, commit, rebase, reset, amend and push.
+- Use git freely on your own branch. You may add, commit, rebase, reset, amend and push. Commit as you go so your progress is safe.
 - Rebase onto the primary branch with `verp rebase`. Push with `verp push`, or `verp push -f` after a rebase.
 - Every project's worktrees come from the same repos, so other projects' branches are visible from yours. Leave those branches and their worktrees alone. Never delete them (eg. with `git branch -D` or `git worktree remove`) or push to them.
 - The user reviews every pull request before it's ready. Open yours as drafts with `gh pr create --draft`, and leave marking them ready and merging them to the user.
