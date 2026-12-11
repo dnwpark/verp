@@ -78,6 +78,6 @@ def test_new_session_id_avoids_taken_short_ids(
     )
     ids = iter(["aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-2222"])
     monkeypatch.setattr(pi_terminal, "get_all_agents", lambda: [agent])
-    monkeypatch.setattr(pi_terminal, "all_members", lambda: [])
+    monkeypatch.setattr(pi_terminal, "all_members", lambda **_: [])
     monkeypatch.setattr(pi_terminal.uuid, "uuid4", lambda: next(ids))
     assert pi_terminal.new_session_id() == "bbbbbbbb-2222"

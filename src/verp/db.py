@@ -42,6 +42,7 @@ class MemberInfo:
     session_id: str
     cwd: str
     created_at: int
+    archived_at: int | None = None
 
 
 @dataclass
@@ -74,7 +75,7 @@ class AgentInfo:
 
 
 _VERSIONS_DIR = Path(__file__).parent / "_versions"
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 
 
 def _db_path(data_dir: Path) -> Path:
@@ -302,6 +303,44 @@ def _migrate_to_v26(conn: sqlite3.Connection, data_dir: Path) -> None:
     )
 
 
+def _migrate_to_v27(conn: sqlite3.Connection, data_dir: Path) -> None:
+    # Detached members are archived instead of deleted. Names and sessions
+    # only need to be unique among active members, so a session or name
+    # can be reused after detach.
+    conn.execute("""
+        CREATE TABLE members_new (
+            id          INTEGER PRIMARY KEY,
+            team_id     INTEGER NOT NULL REFERENCES teams(id),
+            name        TEXT NOT NULL,
+            role        TEXT NOT NULL,
+            session_id  TEXT NOT NULL,
+            cwd         TEXT NOT NULL,
+            created_at  INTEGER NOT NULL,
+            archived_at INTEGER
+        )
+    """)
+    conn.execute(
+        "INSERT INTO members_new"
+        " (id, team_id, name, role, session_id, cwd, created_at)"
+        " SELECT id, team_id, name, role, session_id, cwd, created_at"
+        " FROM members"
+    )
+    conn.execute("DROP TABLE members")
+    conn.execute("ALTER TABLE members_new RENAME TO members")
+    conn.execute(
+        "CREATE UNIQUE INDEX members_active_name ON members(team_id, name)"
+        " WHERE archived_at IS NULL"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX members_active_session ON members(session_id)"
+        " WHERE archived_at IS NULL"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX members_one_lead ON members(team_id)"
+        " WHERE role = 'lead' AND archived_at IS NULL"
+    )
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -329,6 +368,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     24: _migrate_to_v24,
     25: _migrate_to_v25,
     26: _migrate_to_v26,
+    27: _migrate_to_v27,
 }
 
 
@@ -749,13 +789,14 @@ def all_teams() -> list[TeamInfo]:
     ]
 
 
-def all_members() -> list[MemberInfo]:
+def all_members(include_archived: bool = False) -> list[MemberInfo]:
     if not _db_path(DATA_DIR).exists():
         return []
+    where = "" if include_archived else " WHERE archived_at IS NULL"
     with _db() as conn:
         rows = conn.execute(
-            "SELECT id, team_id, name, role, session_id, cwd, created_at"
-            " FROM members ORDER BY id"
+            "SELECT id, team_id, name, role, session_id, cwd, created_at,"
+            f" archived_at FROM members{where} ORDER BY id"
         ).fetchall()
     return [
         MemberInfo(
@@ -766,6 +807,9 @@ def all_members() -> list[MemberInfo]:
             session_id=str(row["session_id"]),
             cwd=str(row["cwd"]),
             created_at=int(row["created_at"]),
+            archived_at=(
+                None if row["archived_at"] is None else int(row["archived_at"])
+            ),
         )
         for row in rows
     ]
@@ -804,7 +848,7 @@ def add_team(
 
 
 def move_member_session(previous_session_id: str, session_id: str) -> bool:
-    """Point the member on `previous_session_id` at `session_id`.
+    """Point the active member on `previous_session_id` at `session_id`.
 
     Returns False if no member had the previous session, or if the new
     session already belongs to another member (eg. `/resume` into another
@@ -816,7 +860,8 @@ def move_member_session(previous_session_id: str, session_id: str) -> bool:
         try:
             with conn:
                 cur = conn.execute(
-                    "UPDATE members SET session_id = ? WHERE session_id = ?",
+                    "UPDATE members SET session_id = ?"
+                    " WHERE session_id = ? AND archived_at IS NULL",
                     (session_id, previous_session_id),
                 )
         except sqlite3.IntegrityError:
@@ -851,7 +896,10 @@ def add_member(
             )
 
 
-def delete_member(member_id: int) -> None:
+def archive_member(member_id: int, archived_at: int) -> None:
     with _db() as conn:
         with conn:
-            conn.execute("DELETE FROM members WHERE id = ?", (member_id,))
+            conn.execute(
+                "UPDATE members SET archived_at = ? WHERE id = ?",
+                (archived_at, member_id),
+            )

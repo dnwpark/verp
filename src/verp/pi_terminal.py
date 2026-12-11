@@ -48,13 +48,13 @@ def _starts_new_session(args: list[str]) -> bool:
 
 def new_session_id() -> str:
     """A random session ID whose short form isn't used by a live agent or a
-    member.
+    member, current or archived.
 
     pi's own IDs are UUIDv7, whose first characters are a timestamp, so
     sessions started around the same time would share a short ID.
     """
     taken = {short_id(a.session_id) for a in get_all_agents()} | {
-        short_id(m.session_id) for m in all_members()
+        short_id(m.session_id) for m in all_members(include_archived=True)
     }
     while True:
         session_id = str(uuid.uuid4())

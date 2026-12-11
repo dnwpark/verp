@@ -16,7 +16,11 @@ def _team(id: int, name: str, parent: int | None = None) -> TeamInfo:
 
 
 def _member(
-    id: int, team: int, name: str, role: MemberRole = MemberRole.MEMBER
+    id: int,
+    team: int,
+    name: str,
+    role: MemberRole = MemberRole.MEMBER,
+    archived_at: int | None = None,
 ) -> MemberInfo:
     return MemberInfo(
         id=id,
@@ -26,6 +30,7 @@ def _member(
         session_id=f"s{id}",
         cwd=f"/w/{name}",
         created_at=0,
+        archived_at=archived_at,
     )
 
 
@@ -85,6 +90,32 @@ def test_teams_view_render() -> None:
     assert lines[1].endswith("stopped")
     assert lines[5] == "    user-auth/"
     assert lines[6].startswith("      ★ lead") and "working" in lines[6]
+
+
+def test_archived_members_sort_last_and_render_grey() -> None:
+    members = [
+        _member(1, 1, "lead", MemberRole.LEAD),
+        _member(2, 1, "api", archived_at=now_ms()),
+        _member(3, 1, "docs"),
+    ]
+    # An archived member's session can keep running as a plain agent.
+    rows = team_tree_rows(
+        [_team(1, "platform")], members, [_agent("s2", AgentStatus.WORKING)]
+    )
+    assert [r.member.name for r in rows if isinstance(r, MemberRow)] == [
+        "lead",
+        "docs",
+        "api",
+    ]
+    monitor = AgentMonitor()
+    monitor._team_rows = rows
+    rendered = monitor._render_teams()
+    lines = [l.rstrip() for l in _text(rendered).splitlines()]
+    assert "archived" in lines[3] and "working" not in lines[3]
+    assert lines[3].endswith("archived  0s ago")
+    assert all(
+        "grey" in r[0] for r in rendered if r[1] in ("    api", "archived")
+    )
 
 
 def test_selection_moves_over_members_only() -> None:
