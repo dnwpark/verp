@@ -125,6 +125,8 @@ verp team detach <team>/<name>                        # Take a member out of its
 verp member resume <team>/<name>                      # Resume a member in this terminal
 ```
 
+Leads send work to their members, and each member's answer comes back to its lead.
+
 A team's projects live in a folder named after the team. The lead works in `<name>/_` and each member gets its own project beside it.
 
 ## Development

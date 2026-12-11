@@ -51,6 +51,9 @@ from verp.pi_hooks import (
     cmd_internal_hook_pi_session_start,
     cmd_internal_pi_team_join,
     cmd_internal_pi_team_list,
+    cmd_internal_pi_team_send,
+    cmd_internal_pi_inbox,
+    cmd_internal_pi_reply,
     cmd_internal_pi_team_paths,
     cmd_internal_pi_repos,
     cmd_internal_pi_team_state,
@@ -236,6 +239,19 @@ def main() -> None:
     pi_sub.add_parser("repos")
     p_pi_team_list = pi_sub.add_parser("team_list")
     p_pi_team_list.add_argument("session_id")
+    p_pi_team_send = pi_sub.add_parser("team_send")
+    p_pi_team_send.add_argument("session_id")
+    p_pi_team_send.add_argument("to")
+    p_pi_team_send.add_argument("body")
+    p_pi_inbox = pi_sub.add_parser("inbox")
+    p_pi_inbox.add_argument("session_id")
+    p_pi_reply = pi_sub.add_parser("reply")
+    p_pi_reply.add_argument("session_id")
+    p_pi_reply.add_argument("message_id", type=int)
+    p_pi_reply.add_argument(
+        "outcome", choices=["completed", "interrupted", "stopped"]
+    )
+    p_pi_reply.add_argument("body")
     p_pi_team_state = pi_sub.add_parser("team_state")
     p_pi_team_state.add_argument("session_id")
     p_pi_hook_session_start = pi_sub.add_parser("hook_session_start")
@@ -348,6 +364,18 @@ def main() -> None:
             sys.exit(cmd_internal_pi_team_paths())
         elif args.pi_command == "repos":
             sys.exit(cmd_internal_pi_repos())
+        elif args.pi_command == "team_send":
+            sys.exit(
+                cmd_internal_pi_team_send(args.session_id, args.to, args.body)
+            )
+        elif args.pi_command == "inbox":
+            sys.exit(cmd_internal_pi_inbox(args.session_id))
+        elif args.pi_command == "reply":
+            sys.exit(
+                cmd_internal_pi_reply(
+                    args.session_id, args.message_id, args.outcome, args.body
+                )
+            )
         elif args.pi_command == "team_list":
             sys.exit(cmd_internal_pi_team_list(args.session_id))
         elif args.pi_command == "team_state":

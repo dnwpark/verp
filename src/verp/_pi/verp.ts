@@ -12,6 +12,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { execFileSync } from "node:child_process";
 import { existsSync, unlinkSync } from "node:fs";
@@ -74,7 +75,7 @@ export default function (pi: ExtensionAPI) {
 
   // Team tools are registered inactive. Each refresh activates the ones
   // verp lists for the session's role and deactivates the rest.
-  const teamToolNames = ["team_list"];
+  const teamToolNames = ["team_list", "team_send"];
 
   function applyTeamTools() {
     const wanted = new Set(teamState?.tools ?? []);
@@ -103,6 +104,98 @@ export default function (pi: ExtensionAPI) {
     return { systemPrompt: `${event.systemPrompt}\n\n${prompt}` };
   });
 
+  // Team messages. verp holds them until this session is idle, then the
+  // extension delivers them all as one custom message that starts a run.
+  // When a lead's message starts the run, the run's final assistant text
+  // goes back to the lead as the reply.
+  type InboxMessage = {
+    id: number;
+    kind: "send" | "reply";
+    from: string;
+    body: string;
+    outcome: string | null;
+    re: string | null;
+  };
+  let replyTo: number | null = null;
+  let lastAssistantText = "";
+  let compacting = false;
+  let delivering = false;
+
+  function formatMessage(message: InboxMessage): string {
+    if (message.kind === "send") {
+      return `Message from your lead ${message.from}:\n\n${message.body}\n\nYour final message in this run goes back to ${message.from} as your reply.`;
+    }
+    const note =
+      message.outcome === "interrupted"
+        ? " Its run was interrupted, so this may be partial."
+        : message.outcome === "stopped"
+          ? " It stopped before finishing your message, so this may be partial or empty."
+          : "";
+    const re = message.re ? ` to "${message.re}"` : "";
+    return `Reply from ${message.from}${re}:${note}\n\n${message.body}`;
+  }
+
+  async function deliver(ctx: ExtensionContext) {
+    if (!teamState || delivering || compacting || !ctx.isIdle()) return;
+    if (replyTo !== null) return;
+    delivering = true;
+    try {
+      const result = await pi.exec("verp", ["_pi", "inbox", sessionId(ctx)], {
+        timeout: 10_000,
+      });
+      if (result.code !== 0) return;
+      const messages = JSON.parse(result.stdout) as InboxMessage[];
+      if (messages.length === 0) return;
+      const send = messages.find((m) => m.kind === "send");
+      replyTo = send ? send.id : null;
+      lastAssistantText = "";
+      pi.sendMessage(
+        {
+          customType: "verp-message",
+          content: messages.map(formatMessage).join("\n\n"),
+          display: true,
+          details: { messages },
+        },
+        { deliverAs: "followUp", triggerTurn: true },
+      );
+    } catch {
+    } finally {
+      delivering = false;
+    }
+  }
+
+  pi.on("message_end", async (event) => {
+    const message = event.message as {
+      role: string;
+      content?: Array<{ type: string; text?: string }>;
+    };
+    if (replyTo === null || message.role !== "assistant") return;
+    const text = (message.content ?? [])
+      .filter((block) => block.type === "text" && block.text)
+      .map((block) => block.text)
+      .join("\n")
+      .trim();
+    if (text) lastAssistantText = text;
+  });
+
+  pi.registerMessageRenderer("verp-message", (message, { expanded, outputPad }, theme) => {
+    const messages =
+      (message.details as { messages?: InboxMessage[] } | undefined)?.messages ?? [];
+    const lines = messages.map((m) => {
+      const label =
+        m.kind === "send"
+          ? `from ${m.from}`
+          : m.outcome === "completed"
+            ? `reply from ${m.from}`
+            : `reply from ${m.from} (${m.outcome})`;
+      const body = expanded ? m.body : (m.body.split("\n")[0] ?? "");
+      return `${theme.fg("accent", label)}${body ? `\n${body}` : ""}`;
+    });
+    const box = new Box(outputPad, 1, (t) => theme.bg("customMessageBg", t));
+    box.addChild(new Text(lines.join("\n\n"), 0, 0));
+    return box;
+  });
+
   function listen(ctx: ExtensionContext) {
     if (socketPath) {
       try {
@@ -110,7 +203,7 @@ export default function (pi: ExtensionAPI) {
       } catch {}
       server = createServer((socket) => {
         socket.on("data", () => {
-          void refreshTeam(ctx);
+          void refreshTeam(ctx).then(() => deliver(ctx));
           socket.end();
         });
         socket.on("error", () => {});
@@ -118,8 +211,11 @@ export default function (pi: ExtensionAPI) {
       server.on("error", () => {});
       server.listen(socketPath);
     }
-    poll = setInterval(() => void refreshTeam(ctx), 30_000);
-    void refreshTeam(ctx);
+    poll = setInterval(
+      () => void refreshTeam(ctx).then(() => deliver(ctx)),
+      30_000,
+    );
+    void refreshTeam(ctx).then(() => deliver(ctx));
   }
 
   function stopListening() {
@@ -152,6 +248,14 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_shutdown", async (_event, ctx) => {
     stopListening();
     const id = sessionId(ctx);
+    if (id && replyTo !== null) {
+      await pi.exec(
+        "verp",
+        ["_pi", "reply", "--", id, String(replyTo), "stopped", lastAssistantText],
+        { timeout: 10_000 },
+      );
+      replyTo = null;
+    }
     if (id) hook("hook_session_end", id);
   });
 
@@ -160,9 +264,20 @@ export default function (pi: ExtensionAPI) {
     if (id) hook("hook_agent_start", id, ctx.cwd);
   });
 
-  pi.on("agent_settled", async (_event, ctx) => {
+  pi.on("agent_settled", async (event, ctx) => {
     const id = sessionId(ctx);
     if (id) hook("hook_agent_settled", id, ctx.cwd);
+    if (replyTo !== null) {
+      const outcome = event.aborted ? "interrupted" : "completed";
+      await pi.exec(
+        "verp",
+        ["_pi", "reply", "--", id, String(replyTo), outcome, lastAssistantText],
+        { timeout: 10_000 },
+      );
+      replyTo = null;
+      lastAssistantText = "";
+    }
+    await deliver(ctx);
   });
 
   pi.on("tool_call", async (event, ctx) => {
@@ -176,13 +291,16 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_before_compact", async (_event, ctx) => {
+    compacting = true;
     const id = sessionId(ctx);
     if (id) hook("hook_compact_start", id, ctx.cwd);
   });
 
   pi.on("session_compact", async (event, ctx) => {
+    compacting = false;
     const id = sessionId(ctx);
     if (id) hook("hook_compact_end", id, ctx.cwd, event.reason);
+    await deliver(ctx);
   });
 
   // Managed skills directory: DATA_DIR/pi_dir/skills/
@@ -319,6 +437,45 @@ export default function (pi: ExtensionAPI) {
         throw new Error(result.stderr.trim() || "verp _pi team_list failed");
       }
       return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
+    },
+  });
+
+  pi.registerTool({
+    name: "team_send",
+    label: "Team send",
+    description:
+      "Send a message to one of your members or subteam leads, such as a brief or a question. It returns right away. The member works on it when it's idle, and its final message arrives later as a reply.",
+    promptSnippet: "Send a brief or question to a team member",
+    promptGuidelines: [
+      "Use team_send to give a member work or ask it something. Its reply arrives later as a message, so don't wait or poll for it.",
+      "A member handles one of your messages at a time. Wait for its reply before you send it another.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+      message: Type.String({ description: "The message. It must stand on its own." }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const result = await pi.exec(
+        "verp",
+        ["_pi", "team_send", "--", sessionId(ctx), params.member, params.message],
+        { signal, timeout: 10_000 },
+      );
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_send failed");
+      }
+      const address = result.stdout.trim();
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Sent to ${address}. Its reply will arrive as a message when it finishes.`,
+          },
+        ],
+        details: {},
+      };
     },
   });
 

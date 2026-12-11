@@ -32,5 +32,5 @@ If the Linear MCP is available and your work has an issue, follow these rules.
 
 ## Ending a run
 
-Your lead usually sees only your final message, so end each run with a short summary of what changed, what's left and anything you need decided. Put the outcome first. If you're blocked, end the run with the question.
+Messages from your lead appear in your conversation and start a run. Your final message in that run goes back to your lead as the reply, and it's all your lead sees. So end each run with a short summary of what changed, what's left and anything you need decided. Put the outcome first. If you're blocked, end the run with the question.
 </team>

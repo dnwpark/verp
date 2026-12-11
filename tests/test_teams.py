@@ -382,7 +382,7 @@ def test_team_state(verp: Verp) -> None:
 def test_team_tools_by_role(verp: Verp) -> None:
     assert verp("team", "new", "platform").returncode == 0
     lead = json.loads(verp("_pi", "team_state", _lead_session(verp)).stdout)
-    assert lead["tools"] == ["team_list"]
+    assert lead["tools"] == ["team_list", "team_send"]
     _start(verp, "abc-1")
     assert (
         verp("team", "attach", "platform", "abc", "--name", "docs").returncode
@@ -529,3 +529,140 @@ def test_skills_are_deployed(verp: Verp) -> None:
     work: Path = verp.work  # type: ignore[attr-defined]
     skills = work.parent / "data" / "pi_dir" / "skills"
     assert [p.name for p in skills.iterdir()] == [".gitkeep"]
+
+
+def _inbox(verp: Verp, session_id: str) -> list[dict[str, object]]:
+    result = verp("_pi", "inbox", session_id)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)  # type: ignore[no-any-return]
+
+
+def _send(verp: Verp, session_id: str, to: str, body: str) -> Verp:
+    return verp("_pi", "team_send", "--", session_id, to, body)  # type: ignore[no-any-return]
+
+
+def _team_with_docs(verp: Verp) -> str:
+    assert verp("team", "new", "platform").returncode == 0
+    _start(verp, "abc-1")
+    assert (
+        verp("team", "attach", "platform", "abc", "--name", "docs").returncode
+        == 0
+    )
+    return _lead_session(verp)
+
+
+def test_send_and_reply(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    result = _send(verp, lead, "docs", "- write the docs")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "platform/docs"
+    assert (
+        "docs  waiting_prompt, on your message"
+        in verp("_pi", "team_list", lead).stdout
+    )
+
+    # One message at a time.
+    again = _send(verp, lead, "platform/docs", "and the tests")
+    assert again.returncode == 1
+    assert "still working on your previous message" in again.stderr
+
+    inbox = _inbox(verp, "abc-1")
+    assert inbox == [
+        {
+            "id": 1,
+            "kind": "send",
+            "from": "platform/lead",
+            "body": "- write the docs",
+            "outcome": None,
+            "re": None,
+        }
+    ]
+    assert _inbox(verp, "abc-1") == []
+
+    reply = verp("_pi", "reply", "--", "abc-1", "1", "completed", "-done")
+    assert reply.returncode == 0, reply.stderr
+    assert (
+        verp("_pi", "reply", "--", "abc-1", "1", "completed", "x").returncode
+        == 1
+    )
+    assert _inbox(verp, lead) == [
+        {
+            "id": 2,
+            "kind": "reply",
+            "from": "platform/docs",
+            "body": "-done",
+            "outcome": "completed",
+            "re": "- write the docs",
+        }
+    ]
+    assert _send(verp, lead, "docs", "and the tests").returncode == 0
+
+
+def test_send_errors(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    result = _send(verp, "abc-1", "lead", "hi")
+    assert result.returncode == 1
+    assert "only available to team leads" in result.stderr
+    result = _send(verp, lead, "nobody", "hi")
+    assert "isn't one of your members" in result.stderr
+    assert "isn't one of your members" in _send(verp, lead, "lead", "hi").stderr
+    assert "empty" in _send(verp, lead, "docs", "  ").stderr
+
+    verp("_pi", "hook_session_end", "abc-1", "0")
+    result = _send(verp, lead, "docs", "hi")
+    assert result.returncode == 1
+    assert "platform/docs is stopped" in result.stderr
+
+
+def test_send_to_subteam_lead(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    with _db(verp) as conn:
+        conn.execute(
+            "INSERT INTO teams (name, parent_team_id, root_dir, created_at)"
+            " VALUES ('user-auth', 1, '/w', 0)"
+        )
+        conn.execute(
+            "INSERT INTO members (team_id, name, role, session_id, cwd,"
+            " created_at) VALUES (2, 'lead', 'lead', 'sub-lead', '/w/ua', 0),"
+            " (2, 'ui', 'member', 'sub-ui', '/w/ui', 0)"
+        )
+    _start(verp, "sub-lead")
+    _start(verp, "sub-ui")
+    result = _send(verp, lead, "user-auth/lead", "plan auth")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "platform/user-auth/lead"
+    # Grandchildren aren't reachable.
+    assert _send(verp, lead, "user-auth/ui", "hi").returncode == 1
+
+
+def test_stopped_member_resolves_its_message(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    assert _send(verp, lead, "docs", "write the docs").returncode == 0
+    # The member stops before the message is delivered.
+    verp("_pi", "hook_session_end", "abc-1", "0")
+    assert _inbox(verp, lead) == [
+        {
+            "id": 2,
+            "kind": "reply",
+            "from": "platform/docs",
+            "body": "",
+            "outcome": "stopped",
+            "re": "write the docs",
+        }
+    ]
+    # Once resumed, the member doesn't get the stale message.
+    _start(verp, "abc-1")
+    assert _inbox(verp, "abc-1") == []
+    assert _send(verp, lead, "docs", "try again").returncode == 0
+
+
+def test_reply_checks_the_session(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    assert _send(verp, lead, "docs", "write the docs").returncode == 0
+    result = verp("_pi", "reply", "--", lead, "1", "completed", "x")
+    assert result.returncode == 1
+    assert "wasn't sent to this session" in result.stderr
+    assert (
+        verp("_pi", "reply", "--", "abc-1", "9", "completed", "x").returncode
+        == 1
+    )
