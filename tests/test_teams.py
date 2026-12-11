@@ -349,6 +349,8 @@ def test_team_state(verp: Verp) -> None:
     assert "You are the lead of the verp team `platform`" in state["prompt"]
     assert "never commit or push" in state["prompt"]
     assert "Don't run any other state-modifying git commands" in state["prompt"]
+    assert "## Writing briefs" in state["prompt"]
+    assert "$" not in state["prompt"]
     assert json.loads(verp("_pi", "team_state", "other").stdout) is None
 
 
@@ -432,11 +434,10 @@ def test_member_prompt(verp: Verp) -> None:
     assert "without permission" not in prompt
     assert "gh pr create --draft" in prompt
     assert "End each run with a short summary" in prompt
+    assert "$" not in prompt
 
 
 def test_skills_are_deployed(verp: Verp) -> None:
     work: Path = verp.work  # type: ignore[attr-defined]
     skills = work.parent / "data" / "pi_dir" / "skills"
-    assert sorted(p.name for p in skills.iterdir()) == ["team-lead"]
-    text = (skills / "team-lead" / "SKILL.md").read_text()
-    assert text.startswith("---\nname: team-lead\n")
+    assert [p.name for p in skills.iterdir()] == [".gitkeep"]

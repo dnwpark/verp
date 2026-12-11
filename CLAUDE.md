@@ -24,6 +24,7 @@ When adding or removing anything stored in `DATA_DIR`, update the Data section i
 
 ## Project structure
 
+- `src/verp/_prompts/` — system prompt sections for team agents (`team_member.md`, `team_lead.md`)
 - `src/verp/_pi/` — bundled pi extension (`verp.ts`) and managed skills (`skills/`)
 - `src/verp/_versions/` — versioned files deployed by historical schema migrations
 - `src/verp/agent.py` — shared agent display utilities (`format_age`, `directory_parts`)
@@ -90,7 +91,7 @@ Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one
 - `verp team attach` adds a running agent as a member, and `verp member new --session` adds a saved session by finding `<sessions dir>/*/*_<id>.jsonl` and reading `cwd` from its header line. Both refuse sessions that are already members. Attach refuses ephemeral agents (`agents.ephemeral`, from `--no-session`). `verp team detach` deletes the member row; leads can't be detached.
 - `/team join <team>/<name>` in pi runs `verp _pi team_join <session_id> <address>` (`join_team`, shared with `a` in the monitor), with team paths for completion from `verp _pi team_paths`.
 - The extension keeps the session's membership (`teamState`), fetched with `verp _pi team_state <session_id>` (JSON or `null`) at session start, every 30s, and whenever something connects to its socket `/tmp/verp-agent-<verp_pid>.sock` (`agent_socket_path`). verp writes `check` to that socket after attach, detach and `member new` (`nudge`).
-- The extension adds membership-dependent rules to the system prompt on every run (`before_agent_start`). Team agents get the `prompt` field of `team_state` (`team_prompt`): members get everything they need to work there, including their own git rules, and leads get their role and are told to investigate and not build. Other sessions, or any session whose membership can't be fetched, get the default "no state-modifying git commands without permission" rule (`defaultPrompt` in `verp.ts`). `verp pi`'s launch-time `--append-system-prompt` only has the project line. Task-specific guidance for leads (splitting work, the brief template, Linear) is the `team-lead` skill in `_pi/skills/`.
+- The extension adds membership-dependent rules to the system prompt on every run (`before_agent_start`). Team agents get the `prompt` field of `team_state` (`team_prompt`): members get everything they need to work there, including their own git rules, and leads get their role and are told to investigate and not build. Other sessions, or any session whose membership can't be fetched, get the default "no state-modifying git commands without permission" rule (`defaultPrompt` in `verp.ts`). `verp pi`'s launch-time `--append-system-prompt` only has the project line. The texts are `_prompts/team_member.md` and `_prompts/team_lead.md`, `string.Template`s filled with `team_path`, `name` and `cwd`.
 - `hook_session_start` runs on every session start and registers the agent as `waiting_prompt` if it has no row yet, so an idle member shows as running.
 - When a process replaces its session (`/new`, `/resume`, fork), `hook_session_start` moves the member on the previous session ID to the new one (`move_member_session`). The extension reads the previous ID from `previousSessionFile` (`<timestamp>_<id>.jsonl`).
 
