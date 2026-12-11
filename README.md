@@ -172,7 +172,7 @@ verp team detach <team>/<name>                        # Take a member out of its
 verp member resume <team>/<name>  # Start a member's pi session in this terminal
 ```
 
-Inside a `verp pi` session, `/team join <team>/<name>` attaches the session itself. Team members get their role's rules in the system prompt. Leads also get a `team_list` tool that shows their members and what each is doing. Sessions started with `--no-session` can't join a team because they can't be resumed.
+Inside a `verp pi` session, `/team join <team>/<name>` attaches the session itself. Team members get their role's rules in the system prompt. Sessions started with `--no-session` can't join a team because they can't be resumed.
 
 A team's projects live in a folder named after the team. The lead works in `<name>/_` and other members get their own projects beside it.
 
