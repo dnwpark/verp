@@ -347,7 +347,7 @@ def test_team_state(verp: Verp) -> None:
         "role": "lead",
     }
     assert "You are the lead of the verp team `platform`" in state["prompt"]
-    assert "never commit or push" in state["prompt"]
+    assert "Never commit or push." in state["prompt"]
     assert "Don't run any other state-modifying git commands" in state["prompt"]
     assert "## Writing briefs" in state["prompt"]
     assert "$" not in state["prompt"]
