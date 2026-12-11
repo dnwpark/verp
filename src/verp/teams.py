@@ -200,7 +200,12 @@ def team_prompt(member: MemberInfo, team_path: str) -> str:
     ).rstrip()
 
 
-def team_state(session_id: str) -> dict[str, str] | None:
+def team_tools(member: MemberInfo) -> list[str]:
+    """The team tools the pi extension activates for `member`."""
+    return ["team_list"] if member.role == MemberRole.LEAD else []
+
+
+def team_state(session_id: str) -> dict[str, str | list[str]] | None:
     """The membership of `session_id`, as the pi extension sees it."""
     teams = all_teams()
     paths = team_paths(teams)
@@ -214,6 +219,7 @@ def team_state(session_id: str) -> dict[str, str] | None:
         "name": member.name,
         "role": member.role,
         "prompt": team_prompt(member, paths[member.team_id]),
+        "tools": team_tools(member),
     }
 
 
@@ -273,6 +279,48 @@ def running_agent(member: MemberInfo) -> AgentInfo | None:
         remove_agent(agent.session_id)
         return None
     return agent
+
+
+def team_list(session_id: str) -> str:
+    """The `team_list` tool's output for the lead on `session_id`: its
+    team's members and its subteams' leads, with their state.
+
+    Raises ValueError if the session isn't a lead.
+    """
+    members = all_members()
+    lead = next((m for m in members if m.session_id == session_id), None)
+    if lead is None or lead.role != MemberRole.LEAD:
+        raise ValueError("team_list is only available to team leads")
+    teams = all_teams()
+    paths = team_paths(teams)
+    subteams = {t.id for t in teams if t.parent_team_id == lead.team_id}
+    listed = sorted(
+        (
+            m
+            for m in members
+            if (m.team_id == lead.team_id and m.id != lead.id)
+            or (m.team_id in subteams and m.role == MemberRole.LEAD)
+        ),
+        key=lambda m: (m.team_id != lead.team_id, paths[m.team_id], m.name),
+    )
+    if not listed:
+        return f"{paths[lead.team_id]} has no members yet."
+    rows = []
+    for member in listed:
+        agent = running_agent(member)
+        if agent is None:
+            state, age = "stopped", ""
+        else:
+            state, age = _member_state(member, {agent.session_id: agent})
+        address = f"{paths[member.team_id]}/{member.name}"
+        rows.append((address, state, age, member.cwd))
+    widths = [max(len(r[i]) for r in rows) for i in range(3)]
+    return "\n".join(
+        "  ".join(
+            [*(cell.ljust(w) for cell, w in zip(row[:3], widths)), row[3]]
+        )
+        for row in rows
+    )
 
 
 def cmd_member_resume(address: str) -> int:

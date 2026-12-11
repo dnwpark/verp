@@ -48,6 +48,7 @@ export default function (pi: ExtensionAPI) {
     name: string;
     role: string;
     prompt: string;
+    tools: string[];
   } | null;
   let teamState: TeamState = null;
   let teamFetched = false;
@@ -65,7 +66,29 @@ export default function (pi: ExtensionAPI) {
     try {
       teamState = JSON.parse(result.stdout) as TeamState;
       teamFetched = true;
-    } catch {}
+    } catch {
+      return;
+    }
+    applyTeamTools();
+  }
+
+  // Team tools are registered inactive. Each refresh activates the ones
+  // verp lists for the session's role and deactivates the rest.
+  const teamToolNames = ["team_list"];
+
+  function applyTeamTools() {
+    const wanted = new Set(teamState?.tools ?? []);
+    const active = pi.getActiveTools();
+    const next = active.filter(
+      (name) => !teamToolNames.includes(name) || wanted.has(name),
+    );
+    for (const name of teamToolNames) {
+      if (wanted.has(name) && !next.includes(name)) next.push(name);
+    }
+    const changed =
+      next.length !== active.length ||
+      next.some((name) => !active.includes(name));
+    if (changed) pi.setActiveTools(next);
   }
 
   // Rules that depend on team membership, added on every run so joining or
@@ -276,6 +299,26 @@ export default function (pi: ExtensionAPI) {
       const { ok, output } = await verpAdd([params.repo], ctx.cwd, signal);
       if (!ok) throw new Error(output || "verp add failed");
       return { content: [{ type: "text", text: output }], details: {} };
+    },
+  });
+
+  pi.registerTool({
+    name: "team_list",
+    label: "Team list",
+    description:
+      "List your team's members and your subteams' leads. Each line has the member's address, its state (stopped, working, waiting_prompt and so on), how long ago it was last active, and its working directory.",
+    promptSnippet: "List your team's members and their state",
+    defaultActive: false,
+    parameters: Type.Object({}),
+    async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
+      const result = await pi.exec("verp", ["_pi", "team_list", sessionId(ctx)], {
+        signal,
+        timeout: 10_000,
+      });
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_list failed");
+      }
+      return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
     },
   });
 
