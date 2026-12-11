@@ -14,7 +14,7 @@ uv tool install -e .
 
 ## Repos
 
-verp keeps one clone of each repo, and every project shares it.
+verp keeps one clone of each repo, and every project gets a worktree from it.
 
 ```bash
 verp repo clone <git-url>   # Clone a repo
@@ -41,7 +41,7 @@ Project names can be nested, so `verp new platform/auth` creates `platform/auth/
 
 `verp pull` fetches the latest changes without touching your branches. In a worktree it only fetches that worktree's repo. In a project it fetches the project's repos. Anywhere else it fetches every repo. Add `--project` to fetch the whole project from one of its worktrees, or `--all` to fetch every repo. Use `verp ff` or `verp rebase` to bring the changes into your branch.
 
-Inside a project or any of its worktrees you can run these.
+**Inside a project directory:**
 
 ```bash
 verp where                  # Show the current project, branch and repo
@@ -49,12 +49,15 @@ verp status                 # Show git status across the project
 verp add <repo>...          # Add repos to the project
 verp remove <repo>          # Remove a repo and its branch from the project
 verp delete                 # Delete the project
-verp ff                     # Fast-forward onto the primary branch
 ```
 
-`verp ff` in a worktree only fast-forwards that worktree.
+**Inside a project directory or worktree:**
 
-Inside a worktree you can also run these.
+```bash
+verp ff                     # Fast-forward the project's worktrees, or just this one in a worktree
+```
+
+**Inside a worktree:**
 
 ```bash
 verp rebase [-i]            # Rebase onto the primary branch
@@ -121,4 +124,8 @@ A team's projects live in a folder named after the team. The lead works in `<nam
 
 ## Development
 
-See [CLAUDE.md](CLAUDE.md) for how verp works and how to change it.
+After any code change:
+
+```bash
+uv run black src/ && uv run mypy src/ && uv tool install -e .
+```
