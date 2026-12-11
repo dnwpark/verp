@@ -117,7 +117,7 @@ In the Agents view, each row shows:
 
 Agents that are team members also show their team and name, eg. `platform/lead`.
 
-The Teams view shows each team with its members and subteams. Leads are marked with ★ and stopped members are greyed out. Detached members are archived and hidden until you press `A`.
+The Teams view shows each team with its members and subteams. Leads are marked with ★ and stopped members are greyed out. Detached members are archived and hidden by default.
 
 **Keybindings:**
 | Key | Action |
