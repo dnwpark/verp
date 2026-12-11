@@ -81,9 +81,9 @@ verp agent clear <id>       # Remove an agent that didn't exit cleanly
 
 An `<id>` can be the start of a session ID, like the 8 characters the monitor shows.
 
-### Commands in pi
+### Slash commands
 
-verp adds these commands to `verp pi` sessions.
+verp adds these slash commands to `verp pi` sessions.
 
 ```
 /verp-add <repo>...         # Add repos to the current project
