@@ -23,7 +23,7 @@ verp repo remove <repo>     # Remove a repo from every project
 verp repo unclone <repo>    # Delete a clone that no project uses
 ```
 
-Run `verp pull --all` anywhere to fetch the latest changes for every repo.
+Run `verp pull` outside of a project or with `--all` to fetch the latest changes for every repo.
 
 ## Projects
 
