@@ -23,6 +23,8 @@ verp repo remove <repo>     # Remove a repo from every project
 verp repo unclone <repo>    # Delete a clone that no project uses
 ```
 
+Run `verp pull --all` anywhere to fetch the latest changes for every repo.
+
 ## Projects
 
 A project is a directory with a worktree for each of its repos. They all share a branch named after the project. You can put a prefix in front of branch names.
@@ -54,8 +56,6 @@ verp delete                 # Delete the project
 verp pull                   # Fetch the latest changes
 verp ff                     # Fast-forward the project's worktrees, or just this one in a worktree
 ```
-
-`verp pull` fetches the latest changes without touching your branches. In a worktree it only fetches that worktree's repo. In a project it fetches the project's repos. Anywhere else it fetches every repo. Add `--project` to fetch the whole project from one of its worktrees, or `--all` to fetch every repo. Use `verp ff` or `verp rebase` to bring the changes into your branch.
 
 **Inside a worktree:**
 
