@@ -19,6 +19,7 @@ verp keeps one clone of each repo, and every project shares it.
 ```bash
 verp repo clone <git-url>   # Clone a repo
 verp repo list              # List cloned repos
+verp repo remove <repo>     # Remove a repo from every project
 verp repo unclone <repo>    # Delete a clone that no project uses
 ```
 
@@ -33,11 +34,14 @@ git config --global verp.prefix "yourname/"
 ```bash
 verp new <name> [repos...]  # Create a project in the current directory
 verp list                   # List projects
+verp pull [--all]           # Pull repos
 ```
 
 Project names can be nested, so `verp new platform/auth` creates `platform/auth/` on the branch `platform/auth`. Names starting with `_` are reserved for verp.
 
-Inside a project directory you can run these.
+`verp pull` depends on where you run it. In a worktree it pulls that repo. In a project it pulls the project's repos. Anywhere else it pulls every repo. `--all` always pulls every repo.
+
+Inside a project or any of its worktrees you can run these.
 
 ```bash
 verp where                  # Show the current project, branch and repo
@@ -45,11 +49,13 @@ verp status                 # Show git status across the project
 verp add <repo>...          # Add repos to the project
 verp remove <repo>          # Remove a repo and its branch from the project
 verp delete                 # Delete the project
-verp pull                   # Pull every repo
-verp ff                     # Fast-forward worktrees onto the primary branch
+verp pull --project         # Pull the project's repos
+verp ff                     # Fast-forward onto the primary branch
 ```
 
-Inside a worktree you can run these.
+`verp ff` in a worktree only fast-forwards that worktree.
+
+Inside a worktree you can also run these.
 
 ```bash
 verp rebase [-i]            # Rebase onto the primary branch
