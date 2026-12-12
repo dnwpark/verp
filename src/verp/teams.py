@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import sqlite3
 import string
 import uuid
 from pathlib import Path
@@ -19,14 +20,20 @@ from verp.db import (
     AgentInfo,
     MemberInfo,
     MemberRole,
+    MessageKind,
+    Outcome,
     TeamInfo,
     add_member,
+    add_message,
     add_team,
     archive_member,
     all_members,
     all_teams,
     get_all_agents,
+    get_message,
+    outstanding_messages,
     remove_agent,
+    take_undelivered_messages,
 )
 from verp.paths import agent_socket_path
 from verp.pi_terminal import cmd_pi
@@ -202,7 +209,9 @@ def team_prompt(member: MemberInfo, team_path: str) -> str:
 
 def team_tools(member: MemberInfo) -> list[str]:
     """The team tools the pi extension activates for `member`."""
-    return ["team_list"] if member.role == MemberRole.LEAD else []
+    if member.role == MemberRole.LEAD:
+        return ["team_list", "team_send"]
+    return []
 
 
 def team_state(session_id: str) -> dict[str, str | list[str]] | None:
@@ -281,26 +290,200 @@ def running_agent(member: MemberInfo) -> AgentInfo | None:
     return agent
 
 
+def _reachable(
+    lead: MemberInfo, members: list[MemberInfo], teams: list[TeamInfo]
+) -> list[MemberInfo]:
+    """Who `lead` can see and message: the other members of its team, and
+    the leads of its direct subteams."""
+    subteams = {t.id for t in teams if t.parent_team_id == lead.team_id}
+    return [
+        m
+        for m in members
+        if (m.team_id == lead.team_id and m.id != lead.id)
+        or (m.team_id in subteams and m.role == MemberRole.LEAD)
+    ]
+
+
+def _session_lead(session_id: str, tool: str) -> MemberInfo:
+    """The lead on `session_id`. Raises ValueError if it isn't one."""
+    member = next(
+        (m for m in all_members() if m.session_id == session_id), None
+    )
+    if member is None or member.role != MemberRole.LEAD:
+        raise ValueError(f"{tool} is only available to team leads")
+    return member
+
+
+def resolve_stopped() -> None:
+    """Give a `stopped` reply to every outstanding send whose receiver has
+    no live agent, so its lead isn't left waiting."""
+    members = {m.id: m for m in all_members(include_archived=True)}
+    for message in outstanding_messages():
+        receiver = members.get(message.to_member_id)
+        if receiver is not None and running_agent(receiver) is not None:
+            continue
+        try:
+            add_message(
+                from_member_id=message.to_member_id,
+                to_member_id=message.from_member_id,
+                kind=MessageKind.REPLY,
+                body="",
+                created_at=now_ms(),
+                in_reply_to=message.id,
+                outcome=Outcome.STOPPED,
+            )
+        except sqlite3.IntegrityError:
+            continue
+        sender = members.get(message.from_member_id)
+        if sender is not None:
+            nudge(sender.session_id)
+
+
+def send_message(session_id: str, to: str, body: str) -> str:
+    """Send `body` from the lead on `session_id` to `to`, a member's name
+    or address. Returns the receiver's address.
+
+    Raises ValueError if the message can't be sent.
+    """
+    lead = _session_lead(session_id, "team_send")
+    members = all_members()
+    teams = all_teams()
+    paths = team_paths(teams)
+    own = paths[lead.team_id]
+    wanted = to.strip().strip("/")
+    target = next(
+        (
+            m
+            for m in _reachable(lead, members, teams)
+            if f"{paths[m.team_id]}/{m.name}" in (wanted, f"{own}/{wanted}")
+        ),
+        None,
+    )
+    if target is None:
+        raise ValueError(
+            f"'{to}' isn't one of your members or subteam leads."
+            " Use team_list to see them."
+        )
+    address = f"{paths[target.team_id]}/{target.name}"
+    if not body.strip():
+        raise ValueError("the message is empty")
+    resolve_stopped()
+    if running_agent(target) is None:
+        raise ValueError(
+            f"{address} is stopped. Ask the user to resume it, and don't"
+            " try to work around this."
+        )
+    if any(
+        m.from_member_id == lead.id and m.to_member_id == target.id
+        for m in outstanding_messages()
+    ):
+        raise ValueError(
+            f"{address} is still working on your previous message. Wait for"
+            " its reply before sending another."
+        )
+    add_message(
+        from_member_id=lead.id,
+        to_member_id=target.id,
+        kind=MessageKind.SEND,
+        body=body,
+        created_at=now_ms(),
+    )
+    nudge(target.session_id)
+    return address
+
+
+def take_inbox(session_id: str) -> list[dict[str, str | int | None]]:
+    """Messages waiting for the member on `session_id`, marked delivered."""
+    member = next(
+        (m for m in all_members() if m.session_id == session_id), None
+    )
+    if member is None:
+        return []
+    resolve_stopped()
+    messages = take_undelivered_messages(member.id, now_ms())
+    if not messages:
+        return []
+    paths = team_paths(all_teams())
+    addresses = {
+        m.id: f"{paths[m.team_id]}/{m.name}"
+        for m in all_members(include_archived=True)
+    }
+
+    def summary(message_id: int | None) -> str | None:
+        """The first line of the message a reply answers."""
+        original = None if message_id is None else get_message(message_id)
+        if original is None:
+            return None
+        line = original.body.strip().split("\n")[0]
+        return line if len(line) <= 80 else line[:79] + "…"
+
+    return [
+        {
+            "id": m.id,
+            "kind": m.kind,
+            "from": addresses.get(m.from_member_id, "unknown"),
+            "body": m.body,
+            "outcome": m.outcome,
+            "re": summary(m.in_reply_to),
+        }
+        for m in messages
+    ]
+
+
+def record_reply(
+    session_id: str, message_id: int, outcome: Outcome, body: str
+) -> None:
+    """Record the reply to send `message_id` from the member on
+    `session_id`, and nudge the sender.
+
+    Raises ValueError if the message isn't an unanswered send to this
+    session.
+    """
+    message = get_message(message_id)
+    members = {m.id: m for m in all_members(include_archived=True)}
+    receiver = None if message is None else members.get(message.to_member_id)
+    if (
+        message is None
+        or message.kind != MessageKind.SEND
+        or receiver is None
+        or receiver.session_id != session_id
+    ):
+        raise ValueError(f"message {message_id} wasn't sent to this session")
+    try:
+        add_message(
+            from_member_id=message.to_member_id,
+            to_member_id=message.from_member_id,
+            kind=MessageKind.REPLY,
+            body=body,
+            created_at=now_ms(),
+            in_reply_to=message.id,
+            outcome=outcome,
+        )
+    except sqlite3.IntegrityError:
+        raise ValueError(f"message {message_id} already has a reply")
+    sender = members.get(message.from_member_id)
+    if sender is not None:
+        nudge(sender.session_id)
+
+
 def team_list(session_id: str) -> str:
     """The `team_list` tool's output for the lead on `session_id`: its
     team's members and its subteams' leads, with their state.
 
     Raises ValueError if the session isn't a lead.
     """
+    lead = _session_lead(session_id, "team_list")
+    resolve_stopped()
     members = all_members()
-    lead = next((m for m in members if m.session_id == session_id), None)
-    if lead is None or lead.role != MemberRole.LEAD:
-        raise ValueError("team_list is only available to team leads")
     teams = all_teams()
     paths = team_paths(teams)
-    subteams = {t.id for t in teams if t.parent_team_id == lead.team_id}
+    waiting = {
+        m.to_member_id
+        for m in outstanding_messages()
+        if m.from_member_id == lead.id
+    }
     listed = sorted(
-        (
-            m
-            for m in members
-            if (m.team_id == lead.team_id and m.id != lead.id)
-            or (m.team_id in subteams and m.role == MemberRole.LEAD)
-        ),
+        _reachable(lead, members, teams),
         key=lambda m: (m.team_id != lead.team_id, paths[m.team_id], m.name),
     )
     if not listed:
@@ -312,6 +495,8 @@ def team_list(session_id: str) -> str:
             state, age = "stopped", ""
         else:
             state, age = _member_state(member, {agent.session_id: agent})
+        if member.id in waiting:
+            state += ", on your message"
         address = f"{paths[member.team_id]}/{member.name}"
         rows.append((address, state, age, member.cwd))
     widths = [max(len(r[i]) for r in rows) for i in range(3)]

@@ -24,6 +24,32 @@ class MemberRole(StrEnum):
     MEMBER = "member"
 
 
+class MessageKind(StrEnum):
+    SEND = "send"
+    REPLY = "reply"
+
+
+class Outcome(StrEnum):
+    """How the run that answers a message ended."""
+
+    COMPLETED = "completed"
+    INTERRUPTED = "interrupted"
+    STOPPED = "stopped"
+
+
+@dataclass
+class MessageInfo:
+    id: int
+    from_member_id: int
+    to_member_id: int
+    kind: MessageKind
+    body: str
+    in_reply_to: int | None
+    outcome: Outcome | None
+    created_at: int
+    delivered_at: int | None
+
+
 @dataclass
 class TeamInfo:
     id: int
@@ -75,7 +101,7 @@ class AgentInfo:
 
 
 _VERSIONS_DIR = Path(__file__).parent / "_versions"
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 28
 
 
 def _db_path(data_dir: Path) -> Path:
@@ -341,6 +367,32 @@ def _migrate_to_v27(conn: sqlite3.Connection, data_dir: Path) -> None:
     )
 
 
+def _migrate_to_v28(conn: sqlite3.Connection, data_dir: Path) -> None:
+    # Messages between a lead and its members. A `send` is outstanding
+    # until a `reply` points at it with `in_reply_to`.
+    conn.execute("""
+        CREATE TABLE messages (
+            id             INTEGER PRIMARY KEY,
+            from_member_id INTEGER NOT NULL REFERENCES members(id),
+            to_member_id   INTEGER NOT NULL REFERENCES members(id),
+            kind           TEXT NOT NULL,
+            body           TEXT NOT NULL,
+            in_reply_to    INTEGER REFERENCES messages(id),
+            outcome        TEXT,
+            created_at     INTEGER NOT NULL,
+            delivered_at   INTEGER
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX messages_undelivered ON messages(to_member_id)"
+        " WHERE delivered_at IS NULL"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX messages_one_reply ON messages(in_reply_to)"
+        " WHERE in_reply_to IS NOT NULL"
+    )
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -369,6 +421,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     25: _migrate_to_v25,
     26: _migrate_to_v26,
     27: _migrate_to_v27,
+    28: _migrate_to_v28,
 }
 
 
@@ -903,3 +956,103 @@ def archive_member(member_id: int, archived_at: int) -> None:
                 "UPDATE members SET archived_at = ? WHERE id = ?",
                 (archived_at, member_id),
             )
+
+
+_MESSAGE_COLUMNS = (
+    "SELECT id, from_member_id, to_member_id, kind, body, in_reply_to,"
+    " outcome, created_at, delivered_at FROM messages"
+)
+
+
+def _message_from_row(row: sqlite3.Row) -> MessageInfo:
+    return MessageInfo(
+        id=int(row["id"]),
+        from_member_id=int(row["from_member_id"]),
+        to_member_id=int(row["to_member_id"]),
+        kind=MessageKind(str(row["kind"])),
+        body=str(row["body"]),
+        in_reply_to=(
+            None if row["in_reply_to"] is None else int(row["in_reply_to"])
+        ),
+        outcome=(
+            None if row["outcome"] is None else Outcome(str(row["outcome"]))
+        ),
+        created_at=int(row["created_at"]),
+        delivered_at=(
+            None if row["delivered_at"] is None else int(row["delivered_at"])
+        ),
+    )
+
+
+def add_message(
+    from_member_id: int,
+    to_member_id: int,
+    kind: MessageKind,
+    body: str,
+    created_at: int,
+    in_reply_to: int | None = None,
+    outcome: Outcome | None = None,
+) -> int:
+    """Insert a message. A second reply to the same message raises
+    sqlite3.IntegrityError."""
+    with _db() as conn:
+        with conn:
+            cur = conn.execute(
+                "INSERT INTO messages (from_member_id, to_member_id, kind,"
+                " body, in_reply_to, outcome, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    from_member_id,
+                    to_member_id,
+                    kind,
+                    body,
+                    in_reply_to,
+                    outcome,
+                    created_at,
+                ),
+            )
+    return int(cur.lastrowid or 0)
+
+
+def get_message(message_id: int) -> MessageInfo | None:
+    with _db() as conn:
+        row = conn.execute(
+            _MESSAGE_COLUMNS + " WHERE id = ?", (message_id,)
+        ).fetchone()
+    return None if row is None else _message_from_row(row)
+
+
+def outstanding_messages() -> list[MessageInfo]:
+    """Sends that have no reply yet."""
+    if not _db_path(DATA_DIR).exists():
+        return []
+    with _db() as conn:
+        rows = conn.execute(
+            _MESSAGE_COLUMNS + " WHERE kind = 'send' AND id NOT IN"
+            " (SELECT in_reply_to FROM messages WHERE in_reply_to IS NOT NULL)"
+            " ORDER BY id"
+        ).fetchall()
+    return [_message_from_row(row) for row in rows]
+
+
+def take_undelivered_messages(
+    to_member_id: int, delivered_at: int
+) -> list[MessageInfo]:
+    """Mark every message waiting for `to_member_id` delivered, and return
+    them."""
+    with _db() as conn:
+        with conn:
+            rows = conn.execute(
+                _MESSAGE_COLUMNS
+                + " WHERE to_member_id = ? AND delivered_at IS NULL"
+                # A send that was resolved without being delivered, eg. as
+                # `stopped`, is never delivered later.
+                " AND id NOT IN (SELECT in_reply_to FROM messages"
+                " WHERE in_reply_to IS NOT NULL) ORDER BY id",
+                (to_member_id,),
+            ).fetchall()
+            conn.executemany(
+                "UPDATE messages SET delivered_at = ? WHERE id = ?",
+                [(delivered_at, row["id"]) for row in rows],
+            )
+    return [_message_from_row(row) for row in rows]

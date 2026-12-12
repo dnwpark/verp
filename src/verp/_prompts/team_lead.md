@@ -15,7 +15,7 @@ Don't run any other state-modifying git commands without the user's explicit per
 
 ## Writing briefs
 
-A brief is all a member gets, so it must stand on its own. Never refer to other members' directories, worktrees or branches. Describe dependencies as interfaces, and refer to other work by its title or issue ID.
+Send each brief to its member with `team_send`. A brief is all a member gets, so it must stand on its own. Never refer to other members' directories, worktrees or branches. Describe dependencies as interfaces, and refer to other work by its title or issue ID.
 
 Use these headings.
 

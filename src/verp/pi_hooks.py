@@ -185,6 +185,39 @@ def cmd_internal_pi_team_list(session_id: str) -> int:
     return 0
 
 
+def cmd_internal_pi_team_send(session_id: str, to: str, body: str) -> int:
+    from verp.teams import send_message
+
+    try:
+        address = send_message(session_id, to, body)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    print(address)
+    return 0
+
+
+def cmd_internal_pi_inbox(session_id: str) -> int:
+    from verp.teams import take_inbox
+
+    print(json.dumps(take_inbox(session_id)))
+    return 0
+
+
+def cmd_internal_pi_reply(
+    session_id: str, message_id: int, outcome: str, body: str
+) -> int:
+    from verp.db import Outcome
+    from verp.teams import record_reply
+
+    try:
+        record_reply(session_id, message_id, Outcome(outcome), body)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_internal_pi_team_join(session_id: str, address: str) -> int:
     """`/team join <team>/<name>` from inside pi."""
     from verp.teams import join_team
@@ -208,6 +241,9 @@ def cmd_internal_pi_team_paths() -> int:
 __all__ = [
     "cmd_internal_pi_team_join",
     "cmd_internal_pi_team_list",
+    "cmd_internal_pi_team_send",
+    "cmd_internal_pi_inbox",
+    "cmd_internal_pi_reply",
     "cmd_internal_pi_team_paths",
     "cmd_internal_pi_repos",
     "cmd_internal_pi_team_state",
