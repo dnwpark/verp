@@ -19,6 +19,14 @@ class AgentStatus(StrEnum):
     PAUSED = "paused"
 
 
+class RunSource(StrEnum):
+    """What started an agent's current run."""
+
+    USER = "user"
+    LEAD = "lead"
+    REPLY = "reply"
+
+
 class MemberRole(StrEnum):
     LEAD = "lead"
     MEMBER = "member"
@@ -100,10 +108,14 @@ class AgentInfo:
     agent_type: AgentKind = AgentKind.PI
     pinned: bool = False
     ephemeral: bool = False
+    run_source: RunSource | None = None
+    # The lead whose message started the run, or the member whose reply
+    # did ("platform/tests +1" when several replies were combined).
+    run_peer: str | None = None
 
 
 _VERSIONS_DIR = Path(__file__).parent / "_versions"
-SCHEMA_VERSION = 28
+SCHEMA_VERSION = 29
 
 
 def _db_path(data_dir: Path) -> Path:
@@ -395,6 +407,12 @@ def _migrate_to_v28(conn: sqlite3.Connection, data_dir: Path) -> None:
     )
 
 
+def _migrate_to_v29(conn: sqlite3.Connection, data_dir: Path) -> None:
+    # What started each agent's current run, for the monitor.
+    conn.execute("ALTER TABLE agents ADD COLUMN run_source TEXT")
+    conn.execute("ALTER TABLE agents ADD COLUMN run_peer TEXT")
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -424,6 +442,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     26: _migrate_to_v26,
     27: _migrate_to_v27,
     28: _migrate_to_v28,
+    29: _migrate_to_v29,
 }
 
 
@@ -691,6 +710,18 @@ def set_agent_status(
             )
 
 
+def set_agent_run_source(
+    session_id: str, source: RunSource | None, peer: str | None
+) -> None:
+    with _db() as conn:
+        with conn:
+            conn.execute(
+                "UPDATE agents SET run_source = ?, run_peer = ?"
+                " WHERE session_id = ?",
+                (source, peer, session_id),
+            )
+
+
 def set_agent_status_by_session(session_id: str, status: AgentStatus) -> None:
     """Directly set an agent's status by session ID (for manual status changes)."""
     with _db() as conn:
@@ -771,7 +802,8 @@ def _terminal_from_row(row: sqlite3.Row) -> TerminalInfo | None:
 
 _AGENT_COLUMNS = (
     "SELECT session_id, directory, status, tool, updated_at, verp_pid,"
-    "       terminal_app, terminal_data, agent_type, pinned, ephemeral"
+    "       terminal_app, terminal_data, agent_type, pinned, ephemeral,"
+    "       run_source, run_peer"
     " FROM agents"
 )
 
@@ -792,6 +824,12 @@ def _agent_info_from_row(row: sqlite3.Row) -> AgentInfo:
         agent_type=agent_type,
         pinned=bool(row["pinned"]),
         ephemeral=bool(row["ephemeral"]),
+        run_source=(
+            None
+            if row["run_source"] is None
+            else RunSource(str(row["run_source"]))
+        ),
+        run_peer=None if row["run_peer"] is None else str(row["run_peer"]),
     )
 
 

@@ -283,6 +283,10 @@ def main() -> None:
     p_pi_hook_agent_start.add_argument("session_id")
     p_pi_hook_agent_start.add_argument("directory")
     p_pi_hook_agent_start.add_argument("timestamp", type=int)
+    p_pi_hook_agent_start.add_argument(
+        "--source", choices=["user", "lead", "reply"]
+    )
+    p_pi_hook_agent_start.add_argument("--peer")
     p_pi_hook_agent_settled = pi_sub.add_parser("hook_agent_settled")
     p_pi_hook_agent_settled.add_argument("session_id")
     p_pi_hook_agent_settled.add_argument("directory")
@@ -429,7 +433,11 @@ def main() -> None:
         elif args.pi_command == "hook_agent_start":
             sys.exit(
                 cmd_internal_hook_pi_agent_start(
-                    args.session_id, args.directory, args.timestamp
+                    args.session_id,
+                    args.directory,
+                    args.timestamp,
+                    args.source,
+                    args.peer,
                 )
             )
         elif args.pi_command == "hook_agent_settled":

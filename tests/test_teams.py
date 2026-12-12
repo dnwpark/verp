@@ -845,3 +845,32 @@ def test_team_history_tool(verp: Verp) -> None:
     assert "only available to team leads" in result.stderr
     result = verp("_pi", "team_history", "--", lead, "nobody", "10")
     assert "isn't one of your members" in result.stderr
+
+
+def test_run_source(verp: Verp) -> None:
+    _start(verp, "abc-1")
+
+    def source() -> tuple[object, object]:
+        with _db(verp) as conn:
+            row = conn.execute(
+                "SELECT run_source, run_peer FROM agents"
+            ).fetchone()
+        return row["run_source"], row["run_peer"]
+
+    hook = verp(
+        "_pi",
+        "hook_agent_start",
+        "--source",
+        "lead",
+        "--peer",
+        "platform/lead",
+        "abc-1",
+        "/w/x",
+        "1",
+    )
+    assert hook.returncode == 0, hook.stderr
+    assert source() == ("lead", "platform/lead")
+    verp("_pi", "hook_agent_settled", "abc-1", "/w/x", "2")
+    assert source() == (None, None)
+    verp("_pi", "hook_agent_start", "--source", "user", "abc-1", "/w/x", "3")
+    assert source() == ("user", None)
