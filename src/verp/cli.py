@@ -54,6 +54,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_status,
     cmd_internal_pi_team_history,
     cmd_internal_pi_inbox,
     cmd_internal_pi_reply,
@@ -229,6 +230,10 @@ def main() -> None:
         "resume", help="start a member's pi session in this terminal"
     )
     p_member_resume.add_argument("member", help="<team path>/<member>")
+    p_member_status = member_sub.add_parser(
+        "status", help="show a member's state, git status and last message"
+    )
+    p_member_status.add_argument("member", help="<team path>/<member>")
     p_member_history = member_sub.add_parser(
         "history", help="show a member's messages"
     )
@@ -255,6 +260,9 @@ def main() -> None:
     p_pi_team_history.add_argument("session_id")
     p_pi_team_history.add_argument("member")
     p_pi_team_history.add_argument("limit", type=int)
+    p_pi_team_status = pi_sub.add_parser("team_status")
+    p_pi_team_status.add_argument("session_id")
+    p_pi_team_status.add_argument("member")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -372,6 +380,10 @@ def main() -> None:
     elif args.command == "member":
         if args.member_command == "new":
             sys.exit(cmd_member_new(args.team, args.session, args.name))
+        elif args.member_command == "status":
+            from verp.member_status import cmd_member_status
+
+            sys.exit(cmd_member_status(args.member))
         elif args.member_command == "history":
             sys.exit(cmd_member_history(args.member))
         elif args.member_command == "resume":
@@ -397,6 +409,8 @@ def main() -> None:
                     args.session_id, args.member, args.limit
                 )
             )
+        elif args.pi_command == "team_status":
+            sys.exit(cmd_internal_pi_team_status(args.session_id, args.member))
         elif args.pi_command == "take_reply":
             sys.exit(
                 cmd_internal_pi_take_reply(args.session_id, args.message_id)

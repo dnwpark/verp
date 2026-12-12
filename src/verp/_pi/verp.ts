@@ -133,7 +133,7 @@ export default function (pi: ExtensionAPI) {
 
   // Team tools are registered inactive. Each refresh activates the ones
   // verp lists for the session's role and deactivates the rest.
-  const teamToolNames = ["team_list", "team_send", "team_ask", "team_history"];
+  const teamToolNames = ["team_list", "team_status", "team_send", "team_ask", "team_history"];
 
   function applyTeamTools() {
     const wanted = new Set(teamState?.tools ?? []);
@@ -635,6 +635,34 @@ export default function (pi: ExtensionAPI) {
         }
         await sleepUntilNudge(Math.min(left, 10_000), signal);
       }
+    },
+  });
+
+  pi.registerTool({
+    name: "team_status",
+    label: "Team status",
+    description:
+      "Check on one of your members or subteam leads without asking it: its live state, whether it's on your message, its project's git state against the primary branch, each branch's pull request, its context size and its last message. It doesn't interrupt the member and costs no tokens on its side.",
+    promptSnippet: "Check a team member's state, git status and last message",
+    promptGuidelines: [
+      "To check on a member, use team_status first. It's free and doesn't interrupt. Use team_ask only when you need the member's own answer or want it to act.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const result = await pi.exec(
+        "verp",
+        ["_pi", "team_status", "--", sessionId(ctx), params.member],
+        { signal, timeout: 60_000 },
+      );
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_status failed");
+      }
+      return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
     },
   });
 

@@ -214,7 +214,13 @@ def team_prompt(member: MemberInfo, team_path: str) -> str:
 def team_tools(member: MemberInfo) -> list[str]:
     """The team tools the pi extension activates for `member`."""
     if member.role == MemberRole.LEAD:
-        return ["team_list", "team_send", "team_ask", "team_history"]
+        return [
+            "team_list",
+            "team_status",
+            "team_send",
+            "team_ask",
+            "team_history",
+        ]
     return []
 
 

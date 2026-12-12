@@ -384,6 +384,7 @@ def test_team_tools_by_role(verp: Verp) -> None:
     lead = json.loads(verp("_pi", "team_state", _lead_session(verp)).stdout)
     assert lead["tools"] == [
         "team_list",
+        "team_status",
         "team_send",
         "team_ask",
         "team_history",
@@ -874,3 +875,85 @@ def test_run_source(verp: Verp) -> None:
     assert source() == (None, None)
     verp("_pi", "hook_agent_start", "--source", "user", "abc-1", "/w/x", "3")
     assert source() == ("user", None)
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
+    )
+
+
+def test_team_status(verp: Verp, tmp_path: Path) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    assert verp("new", "platform/docs", "origin").returncode == 0
+    docs = work / "platform" / "docs"
+    verp("_pi", "hook_session_start", "abc-1", str(docs), "", "startup", "0")
+    assert (
+        verp("team", "attach", "platform", "abc", "--name", "docs").returncode
+        == 0
+    )
+
+    # One commit on the branch, and one uncommitted file.
+    (docs / "origin" / "README.md").write_text("hello\n")
+    env_free = {"GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig")}
+    _git(docs / "origin", "add", "README.md")
+    subprocess.run(
+        ["git", "commit", "-qm", "docs"],
+        cwd=docs / "origin",
+        check=True,
+        env={**os.environ, **env_free},
+    )
+    (docs / "origin" / "notes.txt").write_text("wip\n")
+
+    # A session file with an assistant message.
+    sessions = tmp_path / "sessions"
+    (sessions / "x").mkdir(parents=True)
+    entries = [
+        {
+            "type": "message",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Wrote the intro."}],
+                "usage": {"totalTokens": 42_000},
+            },
+        },
+        {
+            "type": "message",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "toolCall"}],
+                "usage": {"totalTokens": 43_500},
+            },
+        },
+    ]
+    (sessions / "x" / "1_abc-1.jsonl").write_text(
+        "\n".join(json.dumps(e) for e in entries) + "\n"
+    )
+    assert _send(verp, lead, "docs", "write the intro\nmore").returncode == 0
+
+    env = {"PI_CODING_AGENT_SESSION_DIR": str(sessions)}
+    result = verp("_pi", "team_status", "--", lead, "docs", extra_env=env)
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    assert lines[0] == "platform/docs"
+    assert lines[1].startswith("state: waiting_prompt, last active")
+    assert lines[2].startswith('your send #1 "write the intro" is waiting')
+    assert lines[3] == "project: platform/docs on branch platform/docs"
+    assert lines[4].startswith("  origin (1 ahead, 1 untracked")
+    assert lines[5] == "    vs main: 1 file changed, 1 insertion(+)"
+    assert "context: about 43k tokens" in lines
+    assert lines[-2:] == ["last message:", "    Wrote the intro."]
+
+    # The CLI shows the same, without the lead's messages.
+    cli = verp("member", "status", "platform/docs", extra_env=env).stdout
+    assert "project: platform/docs" in cli and "your send" not in cli
+
+    verp("_pi", "hook_session_end", "abc-1", "0")
+    stopped = verp("_pi", "team_status", "--", lead, "docs").stdout
+    assert "state: stopped" in stopped and "last message: none" in stopped
+
+    result = verp("_pi", "team_status", "--", "abc-1", "lead")
+    assert "only available to team leads" in result.stderr
+    assert verp("member", "status", "platform/nobody").returncode == 1
