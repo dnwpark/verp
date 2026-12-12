@@ -176,6 +176,7 @@ export default function (pi: ExtensionAPI) {
   };
   let replyTo: number | null = null;
   let lastAssistantText = "";
+  let lastError: string | null = null;
   let compacting = false;
   let delivering = false;
 
@@ -186,7 +187,9 @@ export default function (pi: ExtensionAPI) {
     const note =
       message.outcome === "interrupted"
         ? " Its run was interrupted, so this may be partial."
-        : message.outcome === "stopped"
+        : message.outcome === "error"
+          ? " Its run ended with an error."
+          : message.outcome === "stopped"
           ? " It stopped before finishing your message, so this may be partial or empty."
           : "";
     const re = message.re ? ` to "${message.re}"` : "";
@@ -207,6 +210,7 @@ export default function (pi: ExtensionAPI) {
       const send = messages.find((m) => m.kind !== "reply");
       replyTo = send ? send.id : null;
       lastAssistantText = "";
+      lastError = null;
       pi.sendMessage(
         {
           customType: "verp-message",
@@ -226,8 +230,13 @@ export default function (pi: ExtensionAPI) {
     const message = event.message as {
       role: string;
       content?: Array<{ type: string; text?: string }>;
+      stopReason?: string;
+      errorMessage?: string;
     };
     if (replyTo === null || message.role !== "assistant") return;
+    // pi retries some errors, so only the last assistant message counts.
+    lastError =
+      message.stopReason === "error" ? message.errorMessage || "unknown error" : null;
     const text = (message.content ?? [])
       .filter((block) => block.type === "text" && block.text)
       .map((block) => block.text)
@@ -327,10 +336,14 @@ export default function (pi: ExtensionAPI) {
     const id = sessionId(ctx);
     if (id) hook("hook_agent_settled", id, ctx.cwd);
     if (replyTo !== null) {
-      const outcome = event.aborted ? "interrupted" : "completed";
+      const outcome = event.aborted ? "interrupted" : lastError ? "error" : "completed";
+      const body =
+        outcome === "error"
+          ? [lastAssistantText, `Error: ${lastError}`].filter(Boolean).join("\n\n")
+          : lastAssistantText;
       await pi.exec(
         "verp",
-        ["_pi", "reply", "--", id, String(replyTo), outcome, lastAssistantText],
+        ["_pi", "reply", "--", id, String(replyTo), outcome, body],
         { timeout: 10_000 },
       );
       replyTo = null;

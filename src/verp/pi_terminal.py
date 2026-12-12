@@ -83,5 +83,10 @@ def cmd_pi(args: list[str]) -> int:
     finally:
         try:
             remove_agents_by_pid(os.getpid())
+            # If pi crashed partway through a team message, its lead hears
+            # about it now rather than at the next lazy check.
+            from verp.teams import resolve_stopped
+
+            resolve_stopped()
         except Exception:
             pass
