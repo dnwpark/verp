@@ -54,6 +54,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_status,
     cmd_internal_pi_team_history,
     cmd_internal_pi_inbox,
     cmd_internal_pi_reply,
@@ -229,6 +230,10 @@ def main() -> None:
         "resume", help="start a member's pi session in this terminal"
     )
     p_member_resume.add_argument("member", help="<team path>/<member>")
+    p_member_status = member_sub.add_parser(
+        "status", help="show a member's state, git status and last message"
+    )
+    p_member_status.add_argument("member", help="<team path>/<member>")
     p_member_history = member_sub.add_parser(
         "history", help="show a member's messages"
     )
@@ -255,6 +260,9 @@ def main() -> None:
     p_pi_team_history.add_argument("session_id")
     p_pi_team_history.add_argument("member")
     p_pi_team_history.add_argument("limit", type=int)
+    p_pi_team_status = pi_sub.add_parser("team_status")
+    p_pi_team_status.add_argument("session_id")
+    p_pi_team_status.add_argument("member")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -291,11 +299,15 @@ def main() -> None:
     p_pi_hook_agent_settled.add_argument("session_id")
     p_pi_hook_agent_settled.add_argument("directory")
     p_pi_hook_agent_settled.add_argument("timestamp", type=int)
+    p_pi_hook_agent_settled.add_argument("--context-tokens", type=int)
+    p_pi_hook_agent_settled.add_argument("--context-window", type=int)
     p_pi_hook_tool_call = pi_sub.add_parser("hook_tool_call")
     p_pi_hook_tool_call.add_argument("session_id")
     p_pi_hook_tool_call.add_argument("directory")
     p_pi_hook_tool_call.add_argument("tool")
     p_pi_hook_tool_call.add_argument("timestamp", type=int)
+    p_pi_hook_tool_call.add_argument("--context-tokens", type=int)
+    p_pi_hook_tool_call.add_argument("--context-window", type=int)
     p_pi_hook_tool_result = pi_sub.add_parser("hook_tool_result")
     p_pi_hook_tool_result.add_argument("session_id")
     p_pi_hook_tool_result.add_argument("directory")
@@ -310,6 +322,8 @@ def main() -> None:
     p_pi_hook_compact_end.add_argument("directory")
     p_pi_hook_compact_end.add_argument("reason")
     p_pi_hook_compact_end.add_argument("timestamp", type=int)
+    p_pi_hook_compact_end.add_argument("--context-tokens", type=int)
+    p_pi_hook_compact_end.add_argument("--context-window", type=int)
     p_pi_hook_jump = pi_sub.add_parser("hook_jump")
     p_pi_hook_jump.add_argument("session_id")
     p_pi_hook_jump.add_argument("directory")
@@ -372,6 +386,10 @@ def main() -> None:
     elif args.command == "member":
         if args.member_command == "new":
             sys.exit(cmd_member_new(args.team, args.session, args.name))
+        elif args.member_command == "status":
+            from verp.member_status import cmd_member_status
+
+            sys.exit(cmd_member_status(args.member))
         elif args.member_command == "history":
             sys.exit(cmd_member_history(args.member))
         elif args.member_command == "resume":
@@ -379,6 +397,12 @@ def main() -> None:
     elif args.command == "pi":
         sys.exit(cmd_pi(args.args))
     elif args.command == "_pi":
+        if getattr(args, "context_window", None) is not None:
+            from verp.db import set_agent_context
+
+            set_agent_context(
+                args.session_id, args.context_tokens, args.context_window
+            )
         if args.pi_command == "team_join":
             sys.exit(cmd_internal_pi_team_join(args.session_id, args.address))
         elif args.pi_command == "team_paths":
@@ -397,6 +421,8 @@ def main() -> None:
                     args.session_id, args.member, args.limit
                 )
             )
+        elif args.pi_command == "team_status":
+            sys.exit(cmd_internal_pi_team_status(args.session_id, args.member))
         elif args.pi_command == "take_reply":
             sys.exit(
                 cmd_internal_pi_take_reply(args.session_id, args.message_id)

@@ -8,7 +8,7 @@ from verp.paths import DATA_DIR, PI_DIR
 
 _PI_PACKAGE_DIR = Path(__file__).parent / "_pi"  # contains verp.ts and skills/
 
-PI_DIR_VERSION = 22
+PI_DIR_VERSION = 23
 
 
 def _migrate_to_v1(conn: sqlite3.Connection) -> None:
@@ -184,6 +184,14 @@ def _migrate_to_v22(conn: sqlite3.Connection) -> None:
     shutil.copy2(src, dest)
 
 
+def _migrate_to_v23(conn: sqlite3.Connection) -> None:
+    # Redeploy updated verp.ts (team_status, and context usage reported
+    # with hooks).
+    src = _PI_PACKAGE_DIR / "verp.ts"
+    dest = DATA_DIR / "pi-extension.ts"
+    shutil.copy2(src, dest)
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -207,6 +215,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
     20: _migrate_to_v20,
     21: _migrate_to_v21,
     22: _migrate_to_v22,
+    23: _migrate_to_v23,
 }
 
 
