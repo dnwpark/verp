@@ -254,7 +254,7 @@ def main() -> None:
     p_pi_reply.add_argument("session_id")
     p_pi_reply.add_argument("message_id", type=int)
     p_pi_reply.add_argument(
-        "outcome", choices=["completed", "interrupted", "stopped"]
+        "outcome", choices=["completed", "interrupted", "error", "stopped"]
     )
     p_pi_reply.add_argument("body")
     p_pi_team_state = pi_sub.add_parser("team_state")

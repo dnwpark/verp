@@ -715,3 +715,66 @@ def test_ask_reply_when_member_stops(verp: Verp) -> None:
     verp("_pi", "hook_session_end", "abc-1", "0")
     reply = _take_reply(verp, lead, 1)
     assert isinstance(reply, dict) and reply["outcome"] == "stopped"
+
+
+def test_error_reply(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    assert _send(verp, lead, "docs", "write the docs").returncode == 0
+    reply = verp(
+        "_pi", "reply", "--", "abc-1", "1", "error", "Error: overloaded"
+    )
+    assert reply.returncode == 0, reply.stderr
+    assert _inbox(verp, lead)[0]["outcome"] == "error"
+
+
+def test_crashed_pi_resolves_its_message(verp: Verp, tmp_path: Path) -> None:
+    import sys
+    import time
+
+    lead = _team_with_docs(verp)
+    flag = tmp_path / "exit"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    # A pi that registers its session, then exits without the extension
+    # cleaning up, as if it crashed.
+    fake_pi = bin_dir / "pi"
+    fake_pi.write_text(
+        "#!/bin/sh\n"
+        f'"{sys.executable}" -c "from verp.cli import main; main()"'
+        " _pi hook_session_start crash-1 /w/y '' startup 0\n"
+        f'while [ ! -f "{flag}" ]; do sleep 0.1; done\n'
+        "exit 1\n"
+    )
+    fake_pi.chmod(0o755)
+    work: Path = verp.work  # type: ignore[attr-defined]
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    env["VERP_DATA_DIR"] = str(work.parent / "data")
+    wrapper = subprocess.Popen(
+        [sys.executable, "-c", "from verp.cli import main; main()", "pi"],
+        cwd=work,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        for _ in range(100):
+            if (
+                verp(
+                    "team", "attach", "platform", "crash", "--name", "api"
+                ).returncode
+                == 0
+            ):
+                break
+            time.sleep(0.1)
+        assert _send(verp, lead, "api", "build the api").returncode == 0
+        flag.touch()
+        assert wrapper.wait(timeout=10) == 1
+    finally:
+        wrapper.kill()
+    # Read the database directly, so verp's own lazy check can't be what
+    # resolved it.
+    with _db(verp) as conn:
+        row = conn.execute(
+            "SELECT outcome FROM messages WHERE in_reply_to = 1"
+        ).fetchone()
+    assert row is not None and row["outcome"] == "stopped"

@@ -35,6 +35,7 @@ class Outcome(StrEnum):
 
     COMPLETED = "completed"
     INTERRUPTED = "interrupted"
+    ERROR = "error"
     STOPPED = "stopped"
 
 
