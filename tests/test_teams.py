@@ -382,7 +382,7 @@ def test_team_state(verp: Verp) -> None:
 def test_team_tools_by_role(verp: Verp) -> None:
     assert verp("team", "new", "platform").returncode == 0
     lead = json.loads(verp("_pi", "team_state", _lead_session(verp)).stdout)
-    assert lead["tools"] == ["team_list", "team_send"]
+    assert lead["tools"] == ["team_list", "team_send", "team_ask"]
     _start(verp, "abc-1")
     assert (
         verp("team", "attach", "platform", "abc", "--name", "docs").returncode
@@ -555,7 +555,7 @@ def test_send_and_reply(verp: Verp) -> None:
     lead = _team_with_docs(verp)
     result = _send(verp, lead, "docs", "- write the docs")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "platform/docs"
+    assert json.loads(result.stdout) == {"to": "platform/docs", "id": 1}
     assert (
         "docs  waiting_prompt, on your message"
         in verp("_pi", "team_list", lead).stdout
@@ -630,7 +630,7 @@ def test_send_to_subteam_lead(verp: Verp) -> None:
     _start(verp, "sub-ui")
     result = _send(verp, lead, "user-auth/lead", "plan auth")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "platform/user-auth/lead"
+    assert json.loads(result.stdout)["to"] == "platform/user-auth/lead"
     # Grandchildren aren't reachable.
     assert _send(verp, lead, "user-auth/ui", "hi").returncode == 1
 
@@ -666,3 +666,52 @@ def test_reply_checks_the_session(verp: Verp) -> None:
         verp("_pi", "reply", "--", "abc-1", "9", "completed", "x").returncode
         == 1
     )
+
+
+def _take_reply(verp: Verp, session_id: str, message_id: int) -> object:
+    result = verp("_pi", "take_reply", "--", session_id, str(message_id))
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_ask_and_take_reply(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    result = verp("_pi", "team_send", "--ask", "--", lead, "docs", "status?")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"to": "platform/docs", "id": 1}
+    # Asks count towards the one outstanding message.
+    assert "still working" in _send(verp, lead, "docs", "more").stderr
+
+    assert _inbox(verp, "abc-1")[0]["kind"] == "ask"
+    assert _take_reply(verp, lead, 1) is None
+    assert (
+        verp("_pi", "reply", "--", "abc-1", "1", "completed", "fine").returncode
+        == 0
+    )
+    assert _take_reply(verp, lead, 1) == {
+        "id": 2,
+        "kind": "reply",
+        "from": "platform/docs",
+        "body": "fine",
+        "outcome": "completed",
+        "re": "status?",
+    }
+    # The ask took the reply, so it isn't delivered again.
+    assert _inbox(verp, lead) == []
+
+    other = verp("_pi", "take_reply", "--", "abc-1", "1")
+    assert other.returncode == 1
+    assert "wasn't sent by this session" in other.stderr
+
+
+def test_ask_reply_when_member_stops(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    assert (
+        verp(
+            "_pi", "team_send", "--ask", "--", lead, "docs", "status?"
+        ).returncode
+        == 0
+    )
+    verp("_pi", "hook_session_end", "abc-1", "0")
+    reply = _take_reply(verp, lead, 1)
+    assert isinstance(reply, dict) and reply["outcome"] == "stopped"

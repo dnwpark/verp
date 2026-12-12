@@ -26,6 +26,7 @@ class MemberRole(StrEnum):
 
 class MessageKind(StrEnum):
     SEND = "send"
+    ASK = "ask"
     REPLY = "reply"
 
 
@@ -1023,12 +1024,12 @@ def get_message(message_id: int) -> MessageInfo | None:
 
 
 def outstanding_messages() -> list[MessageInfo]:
-    """Sends that have no reply yet."""
+    """Sends and asks that have no reply yet."""
     if not _db_path(DATA_DIR).exists():
         return []
     with _db() as conn:
         rows = conn.execute(
-            _MESSAGE_COLUMNS + " WHERE kind = 'send' AND id NOT IN"
+            _MESSAGE_COLUMNS + " WHERE kind IN ('send', 'ask') AND id NOT IN"
             " (SELECT in_reply_to FROM messages WHERE in_reply_to IS NOT NULL)"
             " ORDER BY id"
         ).fetchall()
@@ -1056,3 +1057,18 @@ def take_undelivered_messages(
                 [(delivered_at, row["id"]) for row in rows],
             )
     return [_message_from_row(row) for row in rows]
+
+
+def take_reply(in_reply_to: int, delivered_at: int) -> MessageInfo | None:
+    """The reply to message `in_reply_to`, if any, marked delivered."""
+    with _db() as conn:
+        with conn:
+            row = conn.execute(
+                _MESSAGE_COLUMNS + " WHERE in_reply_to = ?", (in_reply_to,)
+            ).fetchone()
+            if row is not None and row["delivered_at"] is None:
+                conn.execute(
+                    "UPDATE messages SET delivered_at = ? WHERE id = ?",
+                    (delivered_at, row["id"]),
+                )
+    return None if row is None else _message_from_row(row)
