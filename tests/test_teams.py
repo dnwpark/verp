@@ -943,8 +943,41 @@ def test_team_status(verp: Verp, tmp_path: Path) -> None:
     assert lines[3] == "project: platform/docs on branch platform/docs"
     assert lines[4].startswith("  origin (1 ahead, 1 untracked")
     assert lines[5] == "    vs main: 1 file changed, 1 insertion(+)"
-    assert "context: about 43k tokens" in lines
+    assert "context: about 43k tokens, from the session file" in lines
     assert lines[-2:] == ["last message:", "    Wrote the intro."]
+
+    # Once pi reports its context usage, that's shown instead.
+    verp(
+        "_pi",
+        "hook_tool_call",
+        "--context-tokens",
+        "85000",
+        "--context-window",
+        "200000",
+        "abc-1",
+        str(docs),
+        "bash",
+        "5",
+    )
+    status = verp(
+        "_pi", "team_status", "--", lead, "docs", extra_env=env
+    ).stdout
+    assert "context: 42% of 200k tokens (85k used)" in status
+    verp(
+        "_pi",
+        "hook_compact_end",
+        "--context-window",
+        "200000",
+        "abc-1",
+        str(docs),
+        "manual",
+        "6",
+    )
+    status = verp("_pi", "team_status", "--", lead, "docs").stdout
+    assert (
+        "context: unknown until the next response (window 200k tokens)"
+        in status
+    )
 
     # The CLI shows the same, without the lead's messages.
     cli = verp("member", "status", "platform/docs", extra_env=env).stdout

@@ -185,7 +185,8 @@ def _migrate_to_v22(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_to_v23(conn: sqlite3.Connection) -> None:
-    # Redeploy updated verp.ts (team_status).
+    # Redeploy updated verp.ts (team_status, and context usage reported
+    # with hooks).
     src = _PI_PACKAGE_DIR / "verp.ts"
     dest = DATA_DIR / "pi-extension.ts"
     shutil.copy2(src, dest)

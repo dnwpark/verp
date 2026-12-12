@@ -112,10 +112,14 @@ class AgentInfo:
     # The lead whose message started the run, or the member whose reply
     # did ("platform/tests +1" when several replies were combined).
     run_peer: str | None = None
+    # pi's own context usage, as of the last hook that reported it. Tokens
+    # are unknown right after a compaction.
+    context_tokens: int | None = None
+    context_window: int | None = None
 
 
 _VERSIONS_DIR = Path(__file__).parent / "_versions"
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 30
 
 
 def _db_path(data_dir: Path) -> Path:
@@ -413,6 +417,12 @@ def _migrate_to_v29(conn: sqlite3.Connection, data_dir: Path) -> None:
     conn.execute("ALTER TABLE agents ADD COLUMN run_peer TEXT")
 
 
+def _migrate_to_v30(conn: sqlite3.Connection, data_dir: Path) -> None:
+    # Context usage as pi reports it, for team_status.
+    conn.execute("ALTER TABLE agents ADD COLUMN context_tokens INTEGER")
+    conn.execute("ALTER TABLE agents ADD COLUMN context_window INTEGER")
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -443,6 +453,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     27: _migrate_to_v27,
     28: _migrate_to_v28,
     29: _migrate_to_v29,
+    30: _migrate_to_v30,
 }
 
 
@@ -722,6 +733,16 @@ def set_agent_run_source(
             )
 
 
+def set_agent_context(session_id: str, tokens: int | None, window: int) -> None:
+    with _db() as conn:
+        with conn:
+            conn.execute(
+                "UPDATE agents SET context_tokens = ?, context_window = ?"
+                " WHERE session_id = ?",
+                (tokens, window, session_id),
+            )
+
+
 def set_agent_status_by_session(session_id: str, status: AgentStatus) -> None:
     """Directly set an agent's status by session ID (for manual status changes)."""
     with _db() as conn:
@@ -803,7 +824,7 @@ def _terminal_from_row(row: sqlite3.Row) -> TerminalInfo | None:
 _AGENT_COLUMNS = (
     "SELECT session_id, directory, status, tool, updated_at, verp_pid,"
     "       terminal_app, terminal_data, agent_type, pinned, ephemeral,"
-    "       run_source, run_peer"
+    "       run_source, run_peer, context_tokens, context_window"
     " FROM agents"
 )
 
@@ -830,6 +851,16 @@ def _agent_info_from_row(row: sqlite3.Row) -> AgentInfo:
             else RunSource(str(row["run_source"]))
         ),
         run_peer=None if row["run_peer"] is None else str(row["run_peer"]),
+        context_tokens=(
+            None
+            if row["context_tokens"] is None
+            else int(row["context_tokens"])
+        ),
+        context_window=(
+            None
+            if row["context_window"] is None
+            else int(row["context_window"])
+        ),
     )
 
 

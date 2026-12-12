@@ -11,6 +11,7 @@ from rich.text import Text
 
 from verp.agent import format_age
 from verp.db import (
+    AgentInfo,
     MemberInfo,
     ProjectInfo,
     all_members,
@@ -148,6 +149,30 @@ def _repo_lines(project: ProjectInfo) -> list[str]:
     return lines
 
 
+def _tokens(count: int) -> str:
+    """A token count as pi's footer writes it, eg. `85k` or `1M`."""
+    if count >= 1_000_000:
+        return f"{count / 1_000_000:.1f}".removesuffix(".0") + "M"
+    return f"{count // 1000}k"
+
+
+def _context_text(
+    agent: AgentInfo | None, file_tokens: int | None
+) -> str | None:
+    """Context usage as the running pi reports it, or else the token count
+    from the session file."""
+    if agent is not None and agent.context_window:
+        window = _tokens(agent.context_window)
+        if agent.context_tokens is None:
+            return f"unknown until the next response (window {window} tokens)"
+        percent = 100 * agent.context_tokens / agent.context_window
+        shown = f"{percent:.1f}" if percent < 10 else f"{percent:.0f}"
+        return f"{shown}% of {window} tokens ({_tokens(agent.context_tokens)} used)"
+    if file_tokens is not None:
+        return f"about {_tokens(file_tokens)} tokens, from the session file"
+    return None
+
+
 def status_text(member: MemberInfo, lead_id: int | None = None) -> str:
     """A member's status. With `lead_id`, also whether the member is
     working on that lead's message."""
@@ -191,8 +216,9 @@ def status_text(member: MemberInfo, lead_id: int | None = None) -> str:
 
     session = _session_file(member.session_id)
     text, tokens = (None, None) if session is None else _last_assistant(session)
-    if tokens is not None:
-        lines.append(f"context: about {tokens // 1000}k tokens")
+    context = _context_text(agent, tokens)
+    if context:
+        lines.append(f"context: {context}")
     if text is None:
         lines.append("last message: none")
     else:

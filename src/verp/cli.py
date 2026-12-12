@@ -299,11 +299,15 @@ def main() -> None:
     p_pi_hook_agent_settled.add_argument("session_id")
     p_pi_hook_agent_settled.add_argument("directory")
     p_pi_hook_agent_settled.add_argument("timestamp", type=int)
+    p_pi_hook_agent_settled.add_argument("--context-tokens", type=int)
+    p_pi_hook_agent_settled.add_argument("--context-window", type=int)
     p_pi_hook_tool_call = pi_sub.add_parser("hook_tool_call")
     p_pi_hook_tool_call.add_argument("session_id")
     p_pi_hook_tool_call.add_argument("directory")
     p_pi_hook_tool_call.add_argument("tool")
     p_pi_hook_tool_call.add_argument("timestamp", type=int)
+    p_pi_hook_tool_call.add_argument("--context-tokens", type=int)
+    p_pi_hook_tool_call.add_argument("--context-window", type=int)
     p_pi_hook_tool_result = pi_sub.add_parser("hook_tool_result")
     p_pi_hook_tool_result.add_argument("session_id")
     p_pi_hook_tool_result.add_argument("directory")
@@ -318,6 +322,8 @@ def main() -> None:
     p_pi_hook_compact_end.add_argument("directory")
     p_pi_hook_compact_end.add_argument("reason")
     p_pi_hook_compact_end.add_argument("timestamp", type=int)
+    p_pi_hook_compact_end.add_argument("--context-tokens", type=int)
+    p_pi_hook_compact_end.add_argument("--context-window", type=int)
     p_pi_hook_jump = pi_sub.add_parser("hook_jump")
     p_pi_hook_jump.add_argument("session_id")
     p_pi_hook_jump.add_argument("directory")
@@ -391,6 +397,12 @@ def main() -> None:
     elif args.command == "pi":
         sys.exit(cmd_pi(args.args))
     elif args.command == "_pi":
+        if getattr(args, "context_window", None) is not None:
+            from verp.db import set_agent_context
+
+            set_agent_context(
+                args.session_id, args.context_tokens, args.context_window
+            )
         if args.pi_command == "team_join":
             sys.exit(cmd_internal_pi_team_join(args.session_id, args.address))
         elif args.pi_command == "team_paths":

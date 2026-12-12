@@ -31,6 +31,16 @@ export default function (pi: ExtensionAPI) {
     } catch {}
   }
 
+  // pi's context usage, as its footer shows it, passed along with hooks
+  // that already run so team_status can report it.
+  function contextFlags(ctx: ExtensionContext): string[] {
+    const usage = ctx.getContextUsage();
+    if (!usage) return [];
+    const flags = ["--context-window", String(usage.contextWindow)];
+    if (usage.tokens !== null) flags.push("--context-tokens", String(Math.round(usage.tokens)));
+    return flags;
+  }
+
   function sessionId(ctx: {
     sessionManager: { getSessionId(): string };
   }): string {
@@ -356,7 +366,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("agent_settled", async (event, ctx) => {
     runSource = null;
     const id = sessionId(ctx);
-    if (id) hook("hook_agent_settled", id, ctx.cwd);
+    if (id) hook("hook_agent_settled", ...contextFlags(ctx), id, ctx.cwd);
     if (replyTo !== null) {
       const outcome = event.aborted ? "interrupted" : lastError ? "error" : "completed";
       const body =
@@ -376,7 +386,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("tool_call", async (event, ctx) => {
     const id = sessionId(ctx);
-    if (id) hook("hook_tool_call", id, ctx.cwd, event.toolName);
+    if (id) hook("hook_tool_call", ...contextFlags(ctx), id, ctx.cwd, event.toolName);
   });
 
   pi.on("tool_result", async (event, ctx) => {
@@ -393,7 +403,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_compact", async (event, ctx) => {
     compacting = false;
     const id = sessionId(ctx);
-    if (id) hook("hook_compact_end", id, ctx.cwd, event.reason);
+    if (id) hook("hook_compact_end", ...contextFlags(ctx), id, ctx.cwd, event.reason);
     await deliver(ctx);
   });
 
