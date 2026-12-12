@@ -217,6 +217,7 @@ def team_tools(member: MemberInfo) -> list[str]:
         return [
             "team_list",
             "team_status",
+            "team_peek",
             "team_send",
             "team_ask",
             "team_history",
