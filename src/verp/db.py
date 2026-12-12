@@ -1073,3 +1073,16 @@ def take_reply(in_reply_to: int, delivered_at: int) -> MessageInfo | None:
                     (delivered_at, row["id"]),
                 )
     return None if row is None else _message_from_row(row)
+
+
+def member_messages(member_id: int) -> list[MessageInfo]:
+    """Every message to or from `member_id`, oldest first."""
+    if not _db_path(DATA_DIR).exists():
+        return []
+    with _db() as conn:
+        rows = conn.execute(
+            _MESSAGE_COLUMNS
+            + " WHERE from_member_id = ? OR to_member_id = ? ORDER BY id",
+            (member_id, member_id),
+        ).fetchall()
+    return [_message_from_row(row) for row in rows]
