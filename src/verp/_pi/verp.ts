@@ -133,7 +133,7 @@ export default function (pi: ExtensionAPI) {
 
   // Team tools are registered inactive. Each refresh activates the ones
   // verp lists for the session's role and deactivates the rest.
-  const teamToolNames = ["team_list", "team_send"];
+  const teamToolNames = ["team_list", "team_send", "team_ask"];
 
   function applyTeamTools() {
     const wanted = new Set(teamState?.tools ?? []);
@@ -168,7 +168,7 @@ export default function (pi: ExtensionAPI) {
   // goes back to the lead as the reply.
   type InboxMessage = {
     id: number;
-    kind: "send" | "reply";
+    kind: "send" | "ask" | "reply";
     from: string;
     body: string;
     outcome: string | null;
@@ -180,7 +180,7 @@ export default function (pi: ExtensionAPI) {
   let delivering = false;
 
   function formatMessage(message: InboxMessage): string {
-    if (message.kind === "send") {
+    if (message.kind !== "reply") {
       return `Message from your lead ${message.from}:\n\n${message.body}\n\nYour final message in this run goes back to ${message.from} as your reply.`;
     }
     const note =
@@ -204,7 +204,7 @@ export default function (pi: ExtensionAPI) {
       if (result.code !== 0) return;
       const messages = JSON.parse(result.stdout) as InboxMessage[];
       if (messages.length === 0) return;
-      const send = messages.find((m) => m.kind === "send");
+      const send = messages.find((m) => m.kind !== "reply");
       replyTo = send ? send.id : null;
       lastAssistantText = "";
       pi.sendMessage(
@@ -241,7 +241,7 @@ export default function (pi: ExtensionAPI) {
       (message.details as { messages?: InboxMessage[] } | undefined)?.messages ?? [];
     const lines = messages.map((m) => {
       const label =
-        m.kind === "send"
+        m.kind !== "reply"
           ? `from ${m.from}`
           : m.outcome === "completed"
             ? `reply from ${m.from}`
@@ -261,6 +261,7 @@ export default function (pi: ExtensionAPI) {
       } catch {}
       server = createServer((socket) => {
         socket.on("data", () => {
+          for (const wake of replyWaiters) wake();
           void refreshTeam(ctx).then(() => deliver(ctx));
           socket.end();
         });
@@ -498,6 +499,110 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  // team_ask waits for the reply, waking on each nudge to check for it, with
+  // a slow fallback check in case a nudge is missed.
+  const replyWaiters = new Set<() => void>();
+
+  function sleepUntilNudge(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        replyWaiters.delete(done);
+        signal?.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      replyWaiters.add(done);
+      signal?.addEventListener("abort", done);
+    });
+  }
+
+  async function sendToMember(
+    sessionId: string,
+    member: string,
+    message: string,
+    ask: boolean,
+    signal?: AbortSignal,
+  ): Promise<{ to: string; id: number }> {
+    const flags = ask ? ["--ask"] : [];
+    const result = await pi.exec(
+      "verp",
+      ["_pi", "team_send", ...flags, "--", sessionId, member, message],
+      { signal, timeout: 10_000 },
+    );
+    if (result.code !== 0) {
+      throw new Error(result.stderr.trim() || "verp _pi team_send failed");
+    }
+    return JSON.parse(result.stdout) as { to: string; id: number };
+  }
+
+  pi.registerTool({
+    name: "team_ask",
+    label: "Team ask",
+    description:
+      "Send a message to one of your members or subteam leads and wait for its reply, which this tool returns. Use it when you need the answer before you can continue.",
+    promptSnippet: "Ask a team member something and wait for the reply",
+    promptGuidelines: [
+      "Use team_ask when you need a member's answer before you can continue, and team_send when you don't.",
+      "To ask several members at once, call team_ask for each of them in parallel.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+      message: Type.String({ description: "The message. It must stand on its own." }),
+      timeout_seconds: Type.Optional(
+        Type.Number({
+          description:
+            "Stop waiting after this many seconds. The reply then arrives later as a message. Waits indefinitely by default.",
+        }),
+      ),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const id = sessionId(ctx);
+      const sent = await sendToMember(id, params.member, params.message, true, signal);
+      const deadline =
+        params.timeout_seconds === undefined
+          ? Infinity
+          : Date.now() + params.timeout_seconds * 1000;
+      while (true) {
+        const result = await pi.exec(
+          "verp",
+          ["_pi", "take_reply", "--", id, String(sent.id)],
+          { timeout: 10_000 },
+        );
+        if (result.code === 0) {
+          const reply = JSON.parse(result.stdout) as InboxMessage | null;
+          if (reply) {
+            return {
+              content: [{ type: "text", text: formatMessage(reply) }],
+              details: { reply },
+            };
+          }
+        }
+        if (signal?.aborted) {
+          throw new Error(
+            `Stopped waiting for ${sent.to}. Its reply will arrive later as a message.`,
+          );
+        }
+        const left = deadline - Date.now();
+        if (left <= 0) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `${sent.to} hasn't replied after ${params.timeout_seconds} seconds. Its reply will arrive later as a message.`,
+              },
+            ],
+            details: {},
+          };
+        }
+        await sleepUntilNudge(Math.min(left, 10_000), signal);
+      }
+    },
+  });
+
   pi.registerTool({
     name: "team_send",
     label: "Team send",
@@ -516,20 +621,18 @@ export default function (pi: ExtensionAPI) {
       message: Type.String({ description: "The message. It must stand on its own." }),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      const result = await pi.exec(
-        "verp",
-        ["_pi", "team_send", "--", sessionId(ctx), params.member, params.message],
-        { signal, timeout: 10_000 },
+      const sent = await sendToMember(
+        sessionId(ctx),
+        params.member,
+        params.message,
+        false,
+        signal,
       );
-      if (result.code !== 0) {
-        throw new Error(result.stderr.trim() || "verp _pi team_send failed");
-      }
-      const address = result.stdout.trim();
       return {
         content: [
           {
             type: "text",
-            text: `Sent to ${address}. Its reply will arrive as a message when it finishes.`,
+            text: `Sent to ${sent.to}. Its reply will arrive as a message when it finishes.`,
           },
         ],
         details: {},

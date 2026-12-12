@@ -185,15 +185,30 @@ def cmd_internal_pi_team_list(session_id: str) -> int:
     return 0
 
 
-def cmd_internal_pi_team_send(session_id: str, to: str, body: str) -> int:
+def cmd_internal_pi_team_send(
+    session_id: str, to: str, body: str, ask: bool
+) -> int:
+    from verp.db import MessageKind
     from verp.teams import send_message
 
+    kind = MessageKind.ASK if ask else MessageKind.SEND
     try:
-        address = send_message(session_id, to, body)
+        address, message_id = send_message(session_id, to, body, kind)
     except ValueError as e:
         print(e, file=sys.stderr)
         return 1
-    print(address)
+    print(json.dumps({"to": address, "id": message_id}))
+    return 0
+
+
+def cmd_internal_pi_take_reply(session_id: str, message_id: int) -> int:
+    from verp.teams import take_ask_reply
+
+    try:
+        print(json.dumps(take_ask_reply(session_id, message_id)))
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
     return 0
 
 
@@ -242,6 +257,7 @@ __all__ = [
     "cmd_internal_pi_team_join",
     "cmd_internal_pi_team_list",
     "cmd_internal_pi_team_send",
+    "cmd_internal_pi_take_reply",
     "cmd_internal_pi_inbox",
     "cmd_internal_pi_reply",
     "cmd_internal_pi_team_paths",

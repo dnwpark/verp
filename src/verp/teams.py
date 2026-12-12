@@ -20,6 +20,7 @@ from verp.db import (
     AgentInfo,
     MemberInfo,
     MemberRole,
+    MessageInfo,
     MessageKind,
     Outcome,
     TeamInfo,
@@ -33,6 +34,7 @@ from verp.db import (
     get_message,
     outstanding_messages,
     remove_agent,
+    take_reply,
     take_undelivered_messages,
 )
 from verp.paths import agent_socket_path
@@ -210,7 +212,7 @@ def team_prompt(member: MemberInfo, team_path: str) -> str:
 def team_tools(member: MemberInfo) -> list[str]:
     """The team tools the pi extension activates for `member`."""
     if member.role == MemberRole.LEAD:
-        return ["team_list", "team_send"]
+        return ["team_list", "team_send", "team_ask"]
     return []
 
 
@@ -339,13 +341,16 @@ def resolve_stopped() -> None:
             nudge(sender.session_id)
 
 
-def send_message(session_id: str, to: str, body: str) -> str:
+def send_message(
+    session_id: str, to: str, body: str, kind: MessageKind = MessageKind.SEND
+) -> tuple[str, int]:
     """Send `body` from the lead on `session_id` to `to`, a member's name
-    or address. Returns the receiver's address.
+    or address. `kind` is `send` or `ask`. Returns the receiver's address
+    and the message's ID.
 
     Raises ValueError if the message can't be sent.
     """
-    lead = _session_lead(session_id, "team_send")
+    lead = _session_lead(session_id, f"team_{kind}")
     members = all_members()
     teams = all_teams()
     paths = team_paths(teams)
@@ -381,15 +386,71 @@ def send_message(session_id: str, to: str, body: str) -> str:
             f"{address} is still working on your previous message. Wait for"
             " its reply before sending another."
         )
-    add_message(
+    message_id = add_message(
         from_member_id=lead.id,
         to_member_id=target.id,
-        kind=MessageKind.SEND,
+        kind=kind,
         body=body,
         created_at=now_ms(),
     )
     nudge(target.session_id)
-    return address
+    return address, message_id
+
+
+def _message_json(
+    message: MessageInfo, addresses: dict[int, str]
+) -> dict[str, str | int | None]:
+    original = (
+        None
+        if message.in_reply_to is None
+        else get_message(message.in_reply_to)
+    )
+    re = None
+    if original is not None:
+        # The first line of the message a reply answers.
+        line = original.body.strip().split("\n")[0]
+        re = line if len(line) <= 80 else line[:79] + "…"
+    return {
+        "id": message.id,
+        "kind": message.kind,
+        "from": addresses.get(message.from_member_id, "unknown"),
+        "body": message.body,
+        "outcome": message.outcome,
+        "re": re,
+    }
+
+
+def _addresses() -> dict[int, str]:
+    """Every member's address, including archived members."""
+    paths = team_paths(all_teams())
+    return {
+        m.id: f"{paths[m.team_id]}/{m.name}"
+        for m in all_members(include_archived=True)
+    }
+
+
+def take_ask_reply(
+    session_id: str, message_id: int
+) -> dict[str, str | int | None] | None:
+    """The reply to the lead's message `message_id`, marked delivered, or
+    None if there's none yet.
+
+    Raises ValueError if the message wasn't sent by `session_id`.
+    """
+    message = get_message(message_id)
+    sender = next(
+        (
+            m
+            for m in all_members(include_archived=True)
+            if message is not None and m.id == message.from_member_id
+        ),
+        None,
+    )
+    if message is None or sender is None or sender.session_id != session_id:
+        raise ValueError(f"message {message_id} wasn't sent by this session")
+    resolve_stopped()
+    reply = take_reply(message_id, now_ms())
+    return None if reply is None else _message_json(reply, _addresses())
 
 
 def take_inbox(session_id: str) -> list[dict[str, str | int | None]]:
@@ -403,48 +464,25 @@ def take_inbox(session_id: str) -> list[dict[str, str | int | None]]:
     messages = take_undelivered_messages(member.id, now_ms())
     if not messages:
         return []
-    paths = team_paths(all_teams())
-    addresses = {
-        m.id: f"{paths[m.team_id]}/{m.name}"
-        for m in all_members(include_archived=True)
-    }
-
-    def summary(message_id: int | None) -> str | None:
-        """The first line of the message a reply answers."""
-        original = None if message_id is None else get_message(message_id)
-        if original is None:
-            return None
-        line = original.body.strip().split("\n")[0]
-        return line if len(line) <= 80 else line[:79] + "…"
-
-    return [
-        {
-            "id": m.id,
-            "kind": m.kind,
-            "from": addresses.get(m.from_member_id, "unknown"),
-            "body": m.body,
-            "outcome": m.outcome,
-            "re": summary(m.in_reply_to),
-        }
-        for m in messages
-    ]
+    addresses = _addresses()
+    return [_message_json(m, addresses) for m in messages]
 
 
 def record_reply(
     session_id: str, message_id: int, outcome: Outcome, body: str
 ) -> None:
-    """Record the reply to send `message_id` from the member on
+    """Record the reply to message `message_id` from the member on
     `session_id`, and nudge the sender.
 
-    Raises ValueError if the message isn't an unanswered send to this
-    session.
+    Raises ValueError if the message isn't an unanswered send or ask to
+    this session.
     """
     message = get_message(message_id)
     members = {m.id: m for m in all_members(include_archived=True)}
     receiver = None if message is None else members.get(message.to_member_id)
     if (
         message is None
-        or message.kind != MessageKind.SEND
+        or message.kind == MessageKind.REPLY
         or receiver is None
         or receiver.session_id != session_id
     ):

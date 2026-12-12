@@ -52,6 +52,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_join,
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
+    cmd_internal_pi_take_reply,
     cmd_internal_pi_inbox,
     cmd_internal_pi_reply,
     cmd_internal_pi_team_paths,
@@ -243,6 +244,10 @@ def main() -> None:
     p_pi_team_send.add_argument("session_id")
     p_pi_team_send.add_argument("to")
     p_pi_team_send.add_argument("body")
+    p_pi_team_send.add_argument("--ask", action="store_true")
+    p_pi_take_reply = pi_sub.add_parser("take_reply")
+    p_pi_take_reply.add_argument("session_id")
+    p_pi_take_reply.add_argument("message_id", type=int)
     p_pi_inbox = pi_sub.add_parser("inbox")
     p_pi_inbox.add_argument("session_id")
     p_pi_reply = pi_sub.add_parser("reply")
@@ -366,7 +371,13 @@ def main() -> None:
             sys.exit(cmd_internal_pi_repos())
         elif args.pi_command == "team_send":
             sys.exit(
-                cmd_internal_pi_team_send(args.session_id, args.to, args.body)
+                cmd_internal_pi_team_send(
+                    args.session_id, args.to, args.body, args.ask
+                )
+            )
+        elif args.pi_command == "take_reply":
+            sys.exit(
+                cmd_internal_pi_take_reply(args.session_id, args.message_id)
             )
         elif args.pi_command == "inbox":
             sys.exit(cmd_internal_pi_inbox(args.session_id))
