@@ -180,6 +180,15 @@ export default function (pi: ExtensionAPI) {
   let compacting = false;
   let delivering = false;
 
+  // What started the current run, shown in the monitor: you ("user"), a
+  // lead's message ("lead") or members' replies ("reply"). A delivery sets
+  // the source for the run it starts; anything else is the user. It holds
+  // until the agent settles, so typing into a run a lead started keeps the
+  // lead as its source.
+  type RunSource = { source: "user" | "lead" | "reply"; peer?: string };
+  let deliveredSource: RunSource | null = null;
+  let runSource: RunSource | null = null;
+
   function formatMessage(message: InboxMessage): string {
     if (message.kind !== "reply") {
       return `Message from your lead ${message.from}:\n\n${message.body}\n\nYour final message in this run goes back to ${message.from} as your reply.`;
@@ -209,6 +218,12 @@ export default function (pi: ExtensionAPI) {
       if (messages.length === 0) return;
       const send = messages.find((m) => m.kind !== "reply");
       replyTo = send ? send.id : null;
+      deliveredSource = send
+        ? { source: "lead", peer: send.from }
+        : {
+            source: "reply",
+            peer: messages.length > 1 ? `${messages[0].from} +${messages.length - 1}` : messages[0].from,
+          };
       lastAssistantText = "";
       lastError = null;
       pi.sendMessage(
@@ -328,11 +343,18 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("agent_start", async (_event, ctx) => {
+    if (runSource === null) {
+      runSource = deliveredSource ?? { source: "user" };
+      deliveredSource = null;
+    }
     const id = sessionId(ctx);
-    if (id) hook("hook_agent_start", id, ctx.cwd);
+    const flags = ["--source", runSource.source];
+    if (runSource.peer) flags.push("--peer", runSource.peer);
+    if (id) hook("hook_agent_start", ...flags, id, ctx.cwd);
   });
 
   pi.on("agent_settled", async (event, ctx) => {
+    runSource = null;
     const id = sessionId(ctx);
     if (id) hook("hook_agent_settled", id, ctx.cwd);
     if (replyTo !== null) {

@@ -8,8 +8,10 @@ from verp.db import (
     has_agent_by_verp_pid,
     move_member_session,
     set_agent_ephemeral,
+    RunSource,
     remove_agent,
     reset_agent_tool,
+    set_agent_run_source,
     set_agent_status,
     set_agent_tool,
 )
@@ -50,13 +52,19 @@ def cmd_internal_hook_pi_session_end(session_id: str, timestamp: int) -> int:
 
 
 def cmd_internal_hook_pi_agent_start(
-    session_id: str, directory: str, timestamp: int
+    session_id: str,
+    directory: str,
+    timestamp: int,
+    source: str | None = None,
+    peer: str | None = None,
 ) -> int:
     if not directory:
         return 0
     set_agent_status(
         session_id, directory, AgentStatus.WORKING, timestamp, AgentKind.PI
     )
+    if source is not None:
+        set_agent_run_source(session_id, RunSource(source), peer)
     return 0
 
 
@@ -72,6 +80,7 @@ def cmd_internal_hook_pi_agent_settled(
         timestamp,
         AgentKind.PI,
     )
+    set_agent_run_source(session_id, None, None)
     return 0
 
 

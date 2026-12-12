@@ -32,11 +32,14 @@ from verp.db import (
     AgentStatus,
     MemberInfo,
     MemberRole,
+    MessageKind,
+    RunSource,
     TeamInfo,
     TerminalInfo,
     all_members,
     all_teams,
     get_all_agents,
+    outstanding_messages,
     remove_agent,
     set_agent_status_by_session,
     toggle_agent_pin,
@@ -115,6 +118,31 @@ def _format_directory(directory: str) -> list[tuple[str, str]]:
     return result
 
 
+_SOURCE_STYLE: dict[RunSource | None, str] = {
+    RunSource.LEAD: "fg:ansiblue",
+    RunSource.REPLY: "fg:ansimagenta",
+}
+
+
+def source_label(agent: AgentInfo | None) -> str:
+    """What started the agent's current run: `*` for you, `↓ <lead>` for a
+    lead's message, `↑ <member>` for replies."""
+    if agent is None or agent.run_source is None:
+        return ""
+    if agent.run_source == RunSource.USER:
+        return "*"
+    arrow = "↓" if agent.run_source == RunSource.LEAD else "↑"
+    return f"{arrow} {agent.run_peer or ''}".rstrip()
+
+
+def status_text(agent: AgentInfo, waiting_on: list[str]) -> str:
+    """The agent's status and tool. A lead blocked in `team_ask` shows who
+    it's waiting on instead of the tool."""
+    if agent.tool == "team_ask" and waiting_on:
+        return f"{agent.status} · waiting on {', '.join(waiting_on)}"
+    return f"{agent.status} ({agent.tool})" if agent.tool else agent.status
+
+
 @dataclass
 class TeamRow:
     team: TeamInfo
@@ -168,6 +196,8 @@ class AgentMonitor:
     def __init__(self) -> None:
         self._agents: list[AgentInfo] = []
         self._member_addresses: dict[str, str] = {}
+        # Who each lead's outstanding asks went to, by the lead's session.
+        self._waiting_on: dict[str, list[str]] = {}
         self._team_rows: list[TeamRow | MemberRow] = []
         self._view = "agents"
         self._show_archived = False
@@ -201,8 +231,8 @@ class AgentMonitor:
         # Pre-compute row data to measure column widths
         rows = []
         for agent in self._agents:
-            status_str = (
-                f"{agent.status} ({agent.tool})" if agent.tool else agent.status
+            status_str = status_text(
+                agent, self._waiting_on.get(agent.session_id, [])
             )
             dir_parts = _format_directory(agent.directory)
             dir_text = "".join(t for _, t in dir_parts)
@@ -210,6 +240,14 @@ class AgentMonitor:
 
         dir_w = max(len(r[2]) for r in rows)
         status_w = max(len(r[3]) for r in rows)
+
+        def source(agent: AgentInfo) -> str:
+            # Only team agents have a run source worth showing.
+            if agent.session_id not in self._member_addresses:
+                return ""
+            return source_label(agent)
+
+        source_w = max(len(source(a)) for a in self._agents)
         team_w = max(
             (
                 len(self._member_addresses.get(a.session_id, ""))
@@ -251,6 +289,12 @@ class AgentMonitor:
                 (row, " " * (status_w - len(status_str) + 2), handler)
             )
 
+            if source_w:
+                label = source(agent)
+                style = _SOURCE_STYLE.get(agent.run_source, "") if label else ""
+                result.append((row + style, label, handler))
+                result.append((row, " " * (source_w - len(label) + 2), handler))
+
             result.append(
                 (row + "fg:grey", format_age(agent.updated_at), handler)
             )
@@ -272,9 +316,9 @@ class AgentMonitor:
                 return "archived"
             if r.agent is None:
                 return "stopped"
-            if r.agent.tool:
-                return f"{r.agent.status} ({r.agent.tool})"
-            return r.agent.status
+            return status_text(
+                r.agent, self._waiting_on.get(r.agent.session_id, [])
+            )
 
         member_rows = [r for r in self._team_rows if isinstance(r, MemberRow)]
         name_w = max(
@@ -289,6 +333,15 @@ class AgentMonitor:
             default=0,
         )
         status_w = max((len(status(r)) for r in member_rows), default=0)
+
+        def source(r: MemberRow) -> str:
+            return (
+                ""
+                if r.member.archived_at is not None
+                else source_label(r.agent)
+            )
+
+        source_w = max((len(source(r)) for r in member_rows), default=0)
 
         index = 0
         for r in self._team_rows:
@@ -337,6 +390,17 @@ class AgentMonitor:
                 result.append(
                     (row, " " * (status_w - len(status_str) + 2), handler)
                 )
+                if source_w:
+                    label = source(r)
+                    style = (
+                        _SOURCE_STYLE.get(r.agent.run_source, "")
+                        if label and r.agent is not None
+                        else ""
+                    )
+                    result.append((row + style, label, handler))
+                    result.append(
+                        (row, " " * (source_w - len(label) + 2), handler)
+                    )
                 result.append((row + "fg:grey", format_age(age_from), handler))
             result.append(("", "\n"))
         return result
@@ -583,6 +647,21 @@ class AgentMonitor:
                 for m in members
                 if m.archived_at is None
             }
+            everyone = {m.id: m for m in all_members(include_archived=True)}
+            waiting_on: dict[str, list[str]] = {}
+            for message in outstanding_messages():
+                sender = everyone.get(message.from_member_id)
+                receiver = everyone.get(message.to_member_id)
+                if (
+                    message.kind != MessageKind.ASK
+                    or not sender
+                    or not receiver
+                ):
+                    continue
+                waiting_on.setdefault(sender.session_id, []).append(
+                    f"{paths[receiver.team_id]}/{receiver.name}"
+                )
+            self._waiting_on = waiting_on
             self._team_rows = team_tree_rows(teams, members, agents)
             if (
                 self._message is not None

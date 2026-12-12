@@ -5,7 +5,15 @@ from verp.db import (
     MemberRole,
     TeamInfo,
 )
-from verp.monitor import AgentMonitor, MemberRow, TeamRow, team_tree_rows
+from verp.db import RunSource
+from verp.monitor import (
+    AgentMonitor,
+    MemberRow,
+    TeamRow,
+    source_label,
+    status_text,
+    team_tree_rows,
+)
 from verp.time import now_ms
 
 
@@ -141,3 +149,42 @@ def test_agents_view_team_column() -> None:
     lines = _text(monitor._render_table()).splitlines()
     assert "platform/lead" in lines[0]
     assert lines[1].startswith("  pi-other  " + " " * len("platform/lead"))
+
+
+def test_source_label_and_status_text() -> None:
+    agent = _agent("s1", AgentStatus.WORKING)
+    assert source_label(agent) == ""
+    agent.run_source = RunSource.USER
+    assert source_label(agent) == "*"
+    agent.run_source, agent.run_peer = RunSource.LEAD, "platform/lead"
+    assert source_label(agent) == "↓ platform/lead"
+    agent.run_source, agent.run_peer = RunSource.REPLY, "platform/docs +1"
+    assert source_label(agent) == "↑ platform/docs +1"
+
+    agent.tool = "team_ask"
+    assert status_text(agent, []) == "working (team_ask)"
+    assert (
+        status_text(agent, ["platform/docs", "platform/api"])
+        == "working · waiting on platform/docs, platform/api"
+    )
+
+
+def test_source_column() -> None:
+    lead = _agent("s1", AgentStatus.WORKING)
+    lead.run_source, lead.run_peer = RunSource.REPLY, "platform/docs"
+    lead.tool = "team_ask"
+    plain = _agent("other", AgentStatus.WORKING)
+    plain.run_source = RunSource.USER
+
+    monitor = AgentMonitor()
+    monitor._agents = [lead, plain]
+    monitor._member_addresses = {"s1": "platform/lead"}
+    monitor._waiting_on = {"s1": ["platform/api"]}
+    lines = _text(monitor._render_table()).splitlines()
+    assert "working · waiting on platform/api  ↑ platform/docs" in lines[0]
+    # Agents not on a team show no source.
+    assert "*" not in lines[1]
+
+    monitor._team_rows = team_tree_rows(TEAMS, MEMBERS, [lead])
+    teams = _text(monitor._render_teams())
+    assert "waiting on platform/api  ↑ platform/docs" in teams
