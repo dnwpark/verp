@@ -1,12 +1,15 @@
 import asyncio
 import json
 import os
+import shlex
+import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from prompt_toolkit import Application
+from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import StyleAndTextTuples
@@ -39,7 +42,7 @@ from verp.db import (
     toggle_agent_pin,
 )
 from verp.focus import focus_by_tty, pid_to_tty
-from verp.teams import join_team, team_paths
+from verp.teams import history_text, join_team, team_paths
 
 _LOCK_FILE = DATA_DIR / "monitor.pid"
 
@@ -363,7 +366,7 @@ class AgentMonitor:
             return [("class:status-bar", f"  {self._message}")]
         if self._view == "teams":
             archived = "hide" if self._show_archived else "show"
-            keys = f"  Tab agents   ↑↓ navigate   Enter focus   A {archived} archived   q quit"
+            keys = f"  Tab agents   ↑↓ navigate   Enter focus   i history   A {archived} archived   q quit"
         else:
             keys = "  Tab teams   ↑↓ navigate   Enter focus   a attach   p pause/unpause   P pin/unpin   Del clear   q quit"
         return [("class:status-bar", keys)]
@@ -415,6 +418,10 @@ class AgentMonitor:
             if self._view == "teams":
                 self._show_archived = not self._show_archived
                 self._selected = None
+
+        @kb.add("i", filter=browsing)
+        def _history(event: KeyPressEvent) -> None:
+            self._show_history()
 
         @kb.add("enter", filter=browsing)
         def _enter(event: KeyPressEvent) -> None:
@@ -530,6 +537,27 @@ class AgentMonitor:
             return
         agent = self._agents[self._selected]
         toggle_agent_pin(agent.session_id)
+
+    def _show_history(self) -> None:
+        """Show the selected member's messages in $PAGER."""
+        if self._view != "teams":
+            return
+        selectable = self._selectable()
+        if self._selected is None or self._selected >= len(selectable):
+            return
+        selected = selectable[self._selected]
+        if not isinstance(selected, MemberRow):
+            return
+        text = history_text(selected.member)
+        pager = shlex.split(os.environ.get("PAGER") or "less")
+
+        def page() -> None:
+            try:
+                subprocess.run(pager, input=text, text=True)
+            except OSError as e:
+                self._show(f"can't run {pager[0]}: {e}")
+
+        run_in_terminal(page)
 
     def _focus_selected(self) -> None:
         selectable = self._selectable()

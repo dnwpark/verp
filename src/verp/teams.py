@@ -6,6 +6,7 @@ import socket
 import sqlite3
 import string
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from verp.agent import format_age, short_id
@@ -32,6 +33,7 @@ from verp.db import (
     all_teams,
     get_all_agents,
     get_message,
+    member_messages,
     outstanding_messages,
     remove_agent,
     take_reply,
@@ -212,7 +214,7 @@ def team_prompt(member: MemberInfo, team_path: str) -> str:
 def team_tools(member: MemberInfo) -> list[str]:
     """The team tools the pi extension activates for `member`."""
     if member.role == MemberRole.LEAD:
-        return ["team_list", "team_send", "team_ask"]
+        return ["team_list", "team_send", "team_ask", "team_history"]
     return []
 
 
@@ -316,6 +318,30 @@ def _session_lead(session_id: str, tool: str) -> MemberInfo:
     return member
 
 
+def _find_reachable(
+    lead: MemberInfo, name: str, members: list[MemberInfo]
+) -> MemberInfo:
+    """The member of `members` that `lead` can reach by `name`, a name
+    relative to the lead's team or a full address. Active members win over
+    archived ones with the same address. Raises ValueError if there's none.
+    """
+    teams = all_teams()
+    paths = team_paths(teams)
+    own = paths[lead.team_id]
+    wanted = name.strip().strip("/")
+    matches = [
+        m
+        for m in _reachable(lead, members, teams)
+        if f"{paths[m.team_id]}/{m.name}" in (wanted, f"{own}/{wanted}")
+    ]
+    if not matches:
+        raise ValueError(
+            f"'{name}' isn't one of your members or subteam leads."
+            " Use team_list to see them."
+        )
+    return min(matches, key=lambda m: (m.archived_at is not None, -m.id))
+
+
 def resolve_stopped() -> None:
     """Give a `stopped` reply to every outstanding send whose receiver has
     no live agent, so its lead isn't left waiting."""
@@ -351,25 +377,8 @@ def send_message(
     Raises ValueError if the message can't be sent.
     """
     lead = _session_lead(session_id, f"team_{kind}")
-    members = all_members()
-    teams = all_teams()
-    paths = team_paths(teams)
-    own = paths[lead.team_id]
-    wanted = to.strip().strip("/")
-    target = next(
-        (
-            m
-            for m in _reachable(lead, members, teams)
-            if f"{paths[m.team_id]}/{m.name}" in (wanted, f"{own}/{wanted}")
-        ),
-        None,
-    )
-    if target is None:
-        raise ValueError(
-            f"'{to}' isn't one of your members or subteam leads."
-            " Use team_list to see them."
-        )
-    address = f"{paths[target.team_id]}/{target.name}"
+    target = _find_reachable(lead, to, all_members())
+    address = _addresses()[target.id]
     if not body.strip():
         raise ValueError("the message is empty")
     resolve_stopped()
@@ -504,6 +513,72 @@ def record_reply(
         nudge(sender.session_id)
 
 
+def format_history(
+    messages: list[MessageInfo],
+    addresses: dict[int, str],
+    max_body: int | None = None,
+) -> str:
+    """Messages as text, one block each: when, who to whom, what kind, and
+    the body indented below. Bodies longer than `max_body` are cut."""
+    blocks = []
+    for m in messages:
+        when = datetime.fromtimestamp(m.created_at / 1000).strftime(
+            "%Y-%m-%d %H:%M"
+        )
+        sender = addresses.get(m.from_member_id, "unknown")
+        receiver = addresses.get(m.to_member_id, "unknown")
+        if m.kind == MessageKind.REPLY:
+            what = f"reply to #{m.in_reply_to} ({m.outcome})"
+        else:
+            what = f"{m.kind} #{m.id}"
+        body = m.body
+        if max_body is not None and len(body) > max_body:
+            body = (
+                body[:max_body]
+                + f"\n[{len(m.body) - max_body} more characters]"
+            )
+        lines = [f"{when}  {sender} → {receiver}  {what}"]
+        lines += [f"    {line}" for line in body.splitlines()]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def member_history(address: str) -> str:
+    """Every message to or from the member at `address`. Raises
+    ValueError if there's no such member."""
+    found = find_member(address)
+    if found is None:
+        raise ValueError(f"no member '{address}'")
+    return history_text(found[1])
+
+
+def history_text(member: MemberInfo) -> str:
+    """Every message to or from `member`."""
+    addresses = _addresses()
+    messages = member_messages(member.id)
+    if not messages:
+        return f"{addresses[member.id]} has no messages."
+    return format_history(messages, addresses)
+
+
+def team_history(session_id: str, member: str, limit: int) -> str:
+    """The last `limit` messages between the lead on `session_id` and
+    `member`, for the `team_history` tool. Raises ValueError if the lead
+    can't see that member."""
+    lead = _session_lead(session_id, "team_history")
+    # Archived members' history stays readable.
+    target = _find_reachable(lead, member, all_members(include_archived=True))
+    messages = [
+        m
+        for m in member_messages(target.id)
+        if lead.id in (m.from_member_id, m.to_member_id)
+    ][-limit:]
+    address = _addresses()[target.id]
+    if not messages:
+        return f"You and {address} haven't exchanged any messages."
+    return format_history(messages, _addresses(), max_body=4000)
+
+
 def team_list(session_id: str) -> str:
     """The `team_list` tool's output for the lead on `session_id`: its
     team's members and its subteams' leads, with their state.
@@ -544,6 +619,15 @@ def team_list(session_id: str) -> str:
         )
         for row in rows
     )
+
+
+def cmd_member_history(address: str) -> int:
+    try:
+        print(member_history(address))
+    except ValueError as e:
+        err(str(e))
+        return 1
+    return 0
 
 
 def cmd_member_resume(address: str) -> int:

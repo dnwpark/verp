@@ -34,6 +34,7 @@ from verp.project import init_project
 from verp.pi_terminal import cmd_pi
 from verp.teams import (
     cmd_member_new,
+    cmd_member_history,
     cmd_member_resume,
     cmd_team_attach,
     cmd_team_detach,
@@ -53,6 +54,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_history,
     cmd_internal_pi_inbox,
     cmd_internal_pi_reply,
     cmd_internal_pi_team_paths,
@@ -227,6 +229,10 @@ def main() -> None:
         "resume", help="start a member's pi session in this terminal"
     )
     p_member_resume.add_argument("member", help="<team path>/<member>")
+    p_member_history = member_sub.add_parser(
+        "history", help="show a member's messages"
+    )
+    p_member_history.add_argument("member", help="<team path>/<member>")
 
     p_verp_pi = sub.add_parser("pi", help="launch pi with verp hooks")
     p_verp_pi.add_argument("args", nargs=argparse.REMAINDER)
@@ -245,6 +251,10 @@ def main() -> None:
     p_pi_team_send.add_argument("to")
     p_pi_team_send.add_argument("body")
     p_pi_team_send.add_argument("--ask", action="store_true")
+    p_pi_team_history = pi_sub.add_parser("team_history")
+    p_pi_team_history.add_argument("session_id")
+    p_pi_team_history.add_argument("member")
+    p_pi_team_history.add_argument("limit", type=int)
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -358,6 +368,8 @@ def main() -> None:
     elif args.command == "member":
         if args.member_command == "new":
             sys.exit(cmd_member_new(args.team, args.session, args.name))
+        elif args.member_command == "history":
+            sys.exit(cmd_member_history(args.member))
         elif args.member_command == "resume":
             sys.exit(cmd_member_resume(args.member))
     elif args.command == "pi":
@@ -373,6 +385,12 @@ def main() -> None:
             sys.exit(
                 cmd_internal_pi_team_send(
                     args.session_id, args.to, args.body, args.ask
+                )
+            )
+        elif args.pi_command == "team_history":
+            sys.exit(
+                cmd_internal_pi_team_history(
+                    args.session_id, args.member, args.limit
                 )
             )
         elif args.pi_command == "take_reply":

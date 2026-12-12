@@ -133,7 +133,7 @@ export default function (pi: ExtensionAPI) {
 
   // Team tools are registered inactive. Each refresh activates the ones
   // verp lists for the session's role and deactivates the rest.
-  const teamToolNames = ["team_list", "team_send", "team_ask"];
+  const teamToolNames = ["team_list", "team_send", "team_ask", "team_history"];
 
   function applyTeamTools() {
     const wanted = new Set(teamState?.tools ?? []);
@@ -613,6 +613,35 @@ export default function (pi: ExtensionAPI) {
         }
         await sleepUntilNudge(Math.min(left, 10_000), signal);
       }
+    },
+  });
+
+  pi.registerTool({
+    name: "team_history",
+    label: "Team history",
+    description:
+      "Re-read the messages between you and one of your members or subteam leads, oldest first. Each has its time, direction, kind and outcome. Very long bodies are cut.",
+    promptSnippet: "Re-read past messages with a team member",
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+      limit: Type.Optional(
+        Type.Number({ description: "How many of the latest messages to show. Defaults to 10." }),
+      ),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const limit = String(Math.max(1, Math.floor(params.limit ?? 10)));
+      const result = await pi.exec(
+        "verp",
+        ["_pi", "team_history", "--", sessionId(ctx), params.member, limit],
+        { signal, timeout: 10_000 },
+      );
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_history failed");
+      }
+      return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
     },
   });
 

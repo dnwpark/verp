@@ -382,7 +382,12 @@ def test_team_state(verp: Verp) -> None:
 def test_team_tools_by_role(verp: Verp) -> None:
     assert verp("team", "new", "platform").returncode == 0
     lead = json.loads(verp("_pi", "team_state", _lead_session(verp)).stdout)
-    assert lead["tools"] == ["team_list", "team_send", "team_ask"]
+    assert lead["tools"] == [
+        "team_list",
+        "team_send",
+        "team_ask",
+        "team_history",
+    ]
     _start(verp, "abc-1")
     assert (
         verp("team", "attach", "platform", "abc", "--name", "docs").returncode
@@ -778,3 +783,65 @@ def test_crashed_pi_resolves_its_message(verp: Verp, tmp_path: Path) -> None:
             "SELECT outcome FROM messages WHERE in_reply_to = 1"
         ).fetchone()
     assert row is not None and row["outcome"] == "stopped"
+
+
+def _exchange(verp: Verp, lead: str, member: str, session: str) -> None:
+    """One send from the lead to `member` and its reply."""
+    result = _send(verp, lead, member, f"task for {member}\nwith details")
+    assert result.returncode == 0, result.stderr
+    message_id = str(json.loads(result.stdout)["id"])
+    assert (
+        verp(
+            "_pi", "reply", "--", session, message_id, "completed", "done"
+        ).returncode
+        == 0
+    )
+
+
+def test_member_history(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    assert verp("member", "history", "platform/docs").stdout.strip() == (
+        "platform/docs has no messages."
+    )
+    _exchange(verp, lead, "docs", "abc-1")
+    lines = verp("member", "history", "platform/docs").stdout.splitlines()
+    assert lines[0].endswith("  platform/lead → platform/docs  send #1")
+    assert lines[1:3] == ["    task for docs", "    with details"]
+    assert lines[3] == ""
+    assert lines[4].endswith(
+        "  platform/docs → platform/lead  reply to #1 (completed)"
+    )
+    assert lines[5] == "    done"
+    assert verp("member", "history", "platform/nobody").returncode == 1
+
+
+def test_team_history_tool(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    _start(verp, "def-1")
+    assert (
+        verp("team", "attach", "platform", "def", "--name", "api").returncode
+        == 0
+    )
+    for _ in range(3):
+        _exchange(verp, lead, "docs", "abc-1")
+    _exchange(verp, lead, "api", "def-1")
+
+    def history(*args: str) -> str:
+        result = verp("_pi", "team_history", "--", lead, *args)
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    out = history("docs", "10")
+    assert out.count("send #") == 3 and "api" not in out
+    out = history("platform/docs", "2")
+    assert out.count("send #") == 1 and out.count("reply to #") == 1
+    assert "You and platform/api" not in history("api", "10")
+
+    # A detached member's history stays readable.
+    assert verp("team", "detach", "platform/api").returncode == 0
+    assert "send #" in history("api", "10")
+
+    result = verp("_pi", "team_history", "--", "abc-1", "lead", "10")
+    assert "only available to team leads" in result.stderr
+    result = verp("_pi", "team_history", "--", lead, "nobody", "10")
+    assert "isn't one of your members" in result.stderr
