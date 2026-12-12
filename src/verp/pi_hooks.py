@@ -130,7 +130,7 @@ def cmd_internal_hook_pi_compact_end(
 def cmd_internal_hook_pi_jump(
     session_id: str, directory: str, timestamp: int
 ) -> int:
-    """Handle Ctrl+\\ jump-to-monitor from within a pi session.
+    r"""Handle Ctrl+\ jump-to-monitor from within a pi session.
 
     Only registers the agent as WAITING_PROMPT if it is not already present in
     the agents table.  If already registered, the existing status is left
