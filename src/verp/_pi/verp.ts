@@ -71,7 +71,65 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     applyTeamTools();
+    announceMembership(ctx);
   }
+
+  // Joining or leaving a team is announced in the conversation, since the
+  // conversation before it happened under different rules. The last
+  // announced membership is kept in the notice's details, so a resumed
+  // session isn't told again and a session added while stopped is told
+  // when it next starts.
+  let announced: string | null | undefined;
+
+  function membershipKey(state: TeamState): string | null {
+    return state ? `${state.role}:${state.team}/${state.name}` : null;
+  }
+
+  function announceMembership(ctx: ExtensionContext) {
+    if (announced === undefined) {
+      announced = null;
+      const entries = ctx.sessionManager.getBranch();
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const entry = entries[i] as {
+          type: string;
+          customType?: string;
+          details?: { membership?: string | null };
+        };
+        if (entry.type === "custom_message" && entry.customType === "verp-team-notice") {
+          announced = entry.details?.membership ?? null;
+          break;
+        }
+      }
+    }
+    const key = membershipKey(teamState);
+    if (key === announced) return;
+    let content: string;
+    if (teamState) {
+      content =
+        teamState.role === "lead"
+          ? `You're now the lead of the verp team \`${teamState.team}\`. Your system prompt has the lead's rules, and you have the team tools.`
+          : `You've joined the verp team \`${teamState.team}\` as \`${teamState.name}\`. Your lead is \`${teamState.team}/lead\`. Your system prompt has the team's rules, and they replace any rules you followed before.`;
+    } else {
+      content =
+        "You've left your verp team. The team's rules and tools no longer apply, and the rules in your system prompt do.";
+    }
+    announced = key;
+    pi.sendMessage(
+      {
+        customType: "verp-team-notice",
+        content,
+        display: true,
+        details: { membership: key },
+      },
+      { triggerTurn: false },
+    );
+  }
+
+  pi.registerMessageRenderer("verp-team-notice", (message, { outputPad }, theme) => {
+    const box = new Box(outputPad, 1, (t) => theme.bg("customMessageBg", t));
+    box.addChild(new Text(theme.fg("accent", String(message.content)), 0, 0));
+    return box;
+  });
 
   // Team tools are registered inactive. Each refresh activates the ones
   // verp lists for the session's role and deactivates the rest.
