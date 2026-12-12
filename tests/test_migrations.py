@@ -68,6 +68,8 @@ def test_migrate_from_zero(data_dir: Path) -> None:
             ("ephemeral", "INTEGER", True),
             ("run_source", "TEXT", False),
             ("run_peer", "TEXT", False),
+            ("context_tokens", "INTEGER", False),
+            ("context_window", "INTEGER", False),
         ]
         assert _pk(conn, "agents") == {"session_id"}
 

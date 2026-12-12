@@ -31,6 +31,16 @@ export default function (pi: ExtensionAPI) {
     } catch {}
   }
 
+  // pi's context usage, as its footer shows it, passed along with hooks
+  // that already run so team_status can report it.
+  function contextFlags(ctx: ExtensionContext): string[] {
+    const usage = ctx.getContextUsage();
+    if (!usage) return [];
+    const flags = ["--context-window", String(usage.contextWindow)];
+    if (usage.tokens !== null) flags.push("--context-tokens", String(Math.round(usage.tokens)));
+    return flags;
+  }
+
   function sessionId(ctx: {
     sessionManager: { getSessionId(): string };
   }): string {
@@ -133,7 +143,7 @@ export default function (pi: ExtensionAPI) {
 
   // Team tools are registered inactive. Each refresh activates the ones
   // verp lists for the session's role and deactivates the rest.
-  const teamToolNames = ["team_list", "team_send", "team_ask", "team_history"];
+  const teamToolNames = ["team_list", "team_status", "team_send", "team_ask", "team_history"];
 
   function applyTeamTools() {
     const wanted = new Set(teamState?.tools ?? []);
@@ -356,7 +366,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("agent_settled", async (event, ctx) => {
     runSource = null;
     const id = sessionId(ctx);
-    if (id) hook("hook_agent_settled", id, ctx.cwd);
+    if (id) hook("hook_agent_settled", ...contextFlags(ctx), id, ctx.cwd);
     if (replyTo !== null) {
       const outcome = event.aborted ? "interrupted" : lastError ? "error" : "completed";
       const body =
@@ -376,7 +386,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("tool_call", async (event, ctx) => {
     const id = sessionId(ctx);
-    if (id) hook("hook_tool_call", id, ctx.cwd, event.toolName);
+    if (id) hook("hook_tool_call", ...contextFlags(ctx), id, ctx.cwd, event.toolName);
   });
 
   pi.on("tool_result", async (event, ctx) => {
@@ -393,7 +403,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_compact", async (event, ctx) => {
     compacting = false;
     const id = sessionId(ctx);
-    if (id) hook("hook_compact_end", id, ctx.cwd, event.reason);
+    if (id) hook("hook_compact_end", ...contextFlags(ctx), id, ctx.cwd, event.reason);
     await deliver(ctx);
   });
 
@@ -635,6 +645,34 @@ export default function (pi: ExtensionAPI) {
         }
         await sleepUntilNudge(Math.min(left, 10_000), signal);
       }
+    },
+  });
+
+  pi.registerTool({
+    name: "team_status",
+    label: "Team status",
+    description:
+      "Check on one of your members or subteam leads without asking it: its live state, whether it's on your message, its project's git state against the primary branch, each branch's pull request, its context size and its last message. It doesn't interrupt the member and costs no tokens on its side.",
+    promptSnippet: "Check a team member's state, git status and last message",
+    promptGuidelines: [
+      "To check on a member, use team_status first. It's free and doesn't interrupt. Use team_ask only when you need the member's own answer or want it to act.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const result = await pi.exec(
+        "verp",
+        ["_pi", "team_status", "--", sessionId(ctx), params.member],
+        { signal, timeout: 60_000 },
+      );
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_status failed");
+      }
+      return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
     },
   });
 

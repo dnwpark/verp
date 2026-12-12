@@ -223,6 +223,17 @@ def cmd_internal_pi_team_history(
     return 0
 
 
+def cmd_internal_pi_team_status(session_id: str, member: str) -> int:
+    from verp.member_status import team_status
+
+    try:
+        print(team_status(session_id, member))
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_internal_pi_take_reply(session_id: str, message_id: int) -> int:
     from verp.teams import take_ask_reply
 
@@ -280,6 +291,7 @@ __all__ = [
     "cmd_internal_pi_team_list",
     "cmd_internal_pi_team_send",
     "cmd_internal_pi_take_reply",
+    "cmd_internal_pi_team_status",
     "cmd_internal_pi_team_history",
     "cmd_internal_pi_inbox",
     "cmd_internal_pi_reply",
