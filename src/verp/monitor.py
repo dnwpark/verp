@@ -47,7 +47,7 @@ from verp.db import (
     toggle_agent_pin,
 )
 from verp.focus import focus_by_tty, pid_to_tty
-from verp.runner import start_in_tmux
+from verp.runner import attach_command, start_in_tmux
 from verp.teams import history_text, join_team, team_paths
 
 _LOCK_FILE = DATA_DIR / "monitor.pid"
@@ -689,7 +689,7 @@ class AgentMonitor:
         except ValueError as e:
             self._show(str(e))
             return
-        self._show(f"started {selected.member.name}: tmux attach -t {window}")
+        self._show(f"started {selected.member.name}: {attach_command(window)}")
 
     def _show_history(self) -> None:
         """Show the selected member's messages in $PAGER."""

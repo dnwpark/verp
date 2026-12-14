@@ -1312,7 +1312,7 @@ def _fake_tmux(
     tmux.write_text(
         "#!/bin/sh\n"
         f'echo "$@" >> "{record}"\n'
-        'case "$1" in\n'
+        'case "$3" in\n'
         '  has-session) [ -f "' + str(tmp_path / "has") + '" ]; exit $? ;;\n'
         "  new-session|new-window)\n"
         f'    touch "{tmp_path / "has"}"\n'
@@ -1342,12 +1342,14 @@ def test_team_resume_in_tmux(verp: Verp, tmp_path: Path) -> None:
     assert started.returncode == 0, started.stderr
     assert (
         started.stdout.strip()
-        == "Started platform/docs in tmux (verp-platform:1)."
+        == "Started platform/docs in tmux. The user can watch it with"
+        " `tmux -L verp attach -t verp-platform:1`."
     )
     calls = record.read_text().splitlines()
-    assert calls[0] == "has-session -t =verp-platform"
+    assert calls[0] == "-L verp has-session -t =verp-platform"
     new = calls[1].split()
-    assert new[:3] == ["new-session", "-d", "-s"] and new[3] == "verp-platform"
+    assert new[:5] == ["-L", "verp", "new-session", "-d", "-s"]
+    assert new[5] == "verp-platform"
     assert new[new.index("-n") + 1] == "docs"
     assert new[new.index("-c") + 1] == str(docs_dir)
     assert any(a.startswith("VERP_DATA_DIR=") for a in new)
@@ -1371,7 +1373,7 @@ def test_team_resume_in_tmux(verp: Verp, tmp_path: Path) -> None:
     assert (
         record.read_text()
         .splitlines()[-1]
-        .startswith("new-window -d -t =verp-platform: -c")
+        .startswith("-L verp new-window -d -t =verp-platform: -c")
     )
 
     result = verp("_pi", "team_resume", "--", "abc-1", "lead", extra_env=env)

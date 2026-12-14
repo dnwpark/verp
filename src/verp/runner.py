@@ -1,5 +1,6 @@
 """Running members in tmux: one session per top-level team (`verp-<team>`),
-one window per member."""
+one window per member, on verp's own tmux server (`tmux -L verp`) so they
+stay apart from your own tmux sessions."""
 
 import os
 import shutil
@@ -20,6 +21,7 @@ from verp.teams import (
 )
 
 _START_TIMEOUT = 20.0
+TMUX_SERVER = "verp"
 
 
 def _top_team(team_id: int, teams: list[TeamInfo]) -> TeamInfo:
@@ -39,7 +41,14 @@ def _verp_command() -> list[str]:
 
 
 def _tmux(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["tmux", *args], capture_output=True, text=True)
+    return subprocess.run(
+        ["tmux", "-L", TMUX_SERVER, *args], capture_output=True, text=True
+    )
+
+
+def attach_command(window: str) -> str:
+    """The command to watch a member's window, eg. `verp-platform:2`."""
+    return f"tmux -L {TMUX_SERVER} attach -t {window}"
 
 
 def start_in_tmux(member: MemberInfo) -> str:
@@ -111,7 +120,10 @@ def team_resume(session_id: str, member: str, message: str | None) -> str:
     target = _find_reachable(lead, member, all_members())
     address = _addresses()[target.id]
     window = start_in_tmux(target)
-    started = f"Started {address} in tmux ({window})."
+    started = (
+        f"Started {address} in tmux. The user can watch it with"
+        f" `{attach_command(window)}`."
+    )
     if not message or not message.strip():
         return started
     if wait_until_running(target) is None:
