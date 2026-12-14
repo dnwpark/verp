@@ -3,6 +3,7 @@ from verp.db import (
     AgentStatus,
     MemberInfo,
     MemberRole,
+    TaskInfo,
     TeamInfo,
 )
 from verp.db import RunSource
@@ -188,3 +189,52 @@ def test_source_column() -> None:
     monitor._team_rows = team_tree_rows(TEAMS, MEMBERS, [lead])
     teams = _text(monitor._render_teams())
     assert "waiting on platform/api  ↑ platform/docs" in teams
+
+
+def _task(
+    id: int, team: int, title: str, assignee: int | None, ref: str | None = None
+) -> TaskInfo:
+    return TaskInfo(
+        id=id,
+        team_id=team,
+        title=title,
+        body="",
+        assignee_member_id=assignee,
+        external_ref=ref,
+        external_url=None,
+        created_at=0,
+        closed_at=None,
+    )
+
+
+def test_tasks_in_teams_view() -> None:
+    tasks = [
+        _task(1, 1, "Write the docs", 2, "ENG-7"),
+        _task(2, 1, "Plan the API", None),
+        _task(3, 2, "Auth flow", 3),
+    ]
+    agents = [_agent("s2", AgentStatus.WORKING)]
+    monitor = AgentMonitor()
+
+    # Members show their tasks; task rows only appear with `T`.
+    monitor._team_rows = team_tree_rows(TEAMS, MEMBERS, agents, tasks)
+    lines = [l.rstrip() for l in _text(monitor._render_teams()).splitlines()]
+    docs = next(l for l in lines if "docs" in l)
+    assert docs.endswith("ago  ENG-7")
+    sub_lead = next(l for l in lines if l.startswith("      ★ lead"))
+    assert sub_lead.endswith("#3")
+    assert not any("Plan the API" in l for l in lines)
+
+    monitor._team_rows = team_tree_rows(
+        TEAMS, MEMBERS, agents, tasks, show_tasks=True
+    )
+    lines = [l.rstrip() for l in _text(monitor._render_teams()).splitlines()]
+    platform = lines.index("  platform/  /w")
+    assert lines[platform + 3 : platform + 5] == [
+        "      #1 Write the docs  → docs  ENG-7",
+        "      #2 Plan the API  unassigned",
+    ]
+    assert "        #3 Auth flow  → lead" in lines
+    # Task rows aren't selectable.
+    monitor._view = "teams"
+    assert all(isinstance(r, MemberRow) for r in monitor._selectable())

@@ -1297,3 +1297,14 @@ def set_team_notes(team_id: int, notes: str) -> None:
             conn.execute(
                 "UPDATE teams SET notes = ? WHERE id = ?", (notes, team_id)
             )
+
+
+def open_tasks() -> list[TaskInfo]:
+    """Every team's open tasks, oldest first."""
+    if not _db_path(DATA_DIR).exists():
+        return []
+    with _db() as conn:
+        rows = conn.execute(
+            _TASK_COLUMNS + " WHERE closed_at IS NULL ORDER BY id"
+        ).fetchall()
+    return [_task_from_row(row) for row in rows]
