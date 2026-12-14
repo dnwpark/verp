@@ -80,6 +80,10 @@ class TeamInfo:
     parent_team_id: int | None
     root_dir: str
     created_at: int
+    # What the team is for, as given when it was created.
+    brief: str = ""
+    # The lead's plan and decisions, kept across compaction and sessions.
+    notes: str = ""
 
 
 @dataclass
@@ -132,7 +136,7 @@ class AgentInfo:
 
 
 _VERSIONS_DIR = Path(__file__).parent / "_versions"
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 
 
 def _db_path(data_dir: Path) -> Path:
@@ -454,6 +458,12 @@ def _migrate_to_v31(conn: sqlite3.Connection, data_dir: Path) -> None:
     """)
 
 
+def _migrate_to_v32(conn: sqlite3.Connection, data_dir: Path) -> None:
+    # A team's brief and its lead's notes.
+    conn.execute("ALTER TABLE teams ADD COLUMN brief TEXT NOT NULL DEFAULT ''")
+    conn.execute("ALTER TABLE teams ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -486,6 +496,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     29: _migrate_to_v29,
     30: _migrate_to_v30,
     31: _migrate_to_v31,
+    32: _migrate_to_v32,
 }
 
 
@@ -926,8 +937,8 @@ def all_teams() -> list[TeamInfo]:
         return []
     with _db() as conn:
         rows = conn.execute(
-            "SELECT id, name, parent_team_id, root_dir, created_at FROM teams"
-            " ORDER BY id"
+            "SELECT id, name, parent_team_id, root_dir, created_at, brief, notes"
+            " FROM teams ORDER BY id"
         ).fetchall()
     return [
         TeamInfo(
@@ -940,6 +951,8 @@ def all_teams() -> list[TeamInfo]:
             ),
             root_dir=str(row["root_dir"]),
             created_at=int(row["created_at"]),
+            brief=str(row["brief"]),
+            notes=str(row["notes"]),
         )
         for row in rows
     ]
@@ -979,14 +992,16 @@ def add_team(
     lead_session_id: str,
     lead_cwd: str,
     created_at: int,
+    brief: str = "",
 ) -> None:
     """Create a team and its lead member together."""
     with _db() as conn:
         with conn:
             cur = conn.execute(
-                "INSERT INTO teams (name, parent_team_id, root_dir, created_at)"
-                " VALUES (?, ?, ?, ?)",
-                (name, parent_team_id, root_dir, created_at),
+                "INSERT INTO teams"
+                " (name, parent_team_id, root_dir, created_at, brief)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (name, parent_team_id, root_dir, created_at, brief),
             )
             conn.execute(
                 "INSERT INTO members"
@@ -1273,4 +1288,12 @@ def assign_task(task_id: int, member_id: int) -> None:
             conn.execute(
                 "UPDATE tasks SET assignee_member_id = ? WHERE id = ?",
                 (member_id, task_id),
+            )
+
+
+def set_team_notes(team_id: int, notes: str) -> None:
+    with _db() as conn:
+        with conn:
+            conn.execute(
+                "UPDATE teams SET notes = ? WHERE id = ?", (notes, team_id)
             )

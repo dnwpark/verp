@@ -298,6 +298,25 @@ def cmd_internal_pi_task_get(session_id: str) -> int:
     return _task_command(lambda: tasks.task_get(session_id))
 
 
+def cmd_internal_pi_team_notes_get(session_id: str) -> int:
+    from verp import team_context
+
+    return _task_command(lambda: team_context.notes_get(session_id))
+
+
+def cmd_internal_pi_team_notes_set(session_id: str, notes: str) -> int:
+    from verp import team_context
+
+    return _task_command(lambda: team_context.notes_set(session_id, notes))
+
+
+def cmd_internal_pi_lead_context(session_id: str) -> int:
+    from verp.team_context import lead_context
+
+    print(json.dumps(lead_context(session_id)))
+    return 0
+
+
 def cmd_internal_pi_take_reply(session_id: str, message_id: int) -> int:
     from verp.teams import take_ask_reply
 
@@ -355,6 +374,9 @@ __all__ = [
     "cmd_internal_pi_team_list",
     "cmd_internal_pi_team_send",
     "cmd_internal_pi_take_reply",
+    "cmd_internal_pi_team_notes_get",
+    "cmd_internal_pi_team_notes_set",
+    "cmd_internal_pi_lead_context",
     "cmd_internal_pi_task_add",
     "cmd_internal_pi_task_list",
     "cmd_internal_pi_task_close",

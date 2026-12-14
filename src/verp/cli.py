@@ -54,6 +54,9 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_notes_get,
+    cmd_internal_pi_team_notes_set,
+    cmd_internal_pi_lead_context,
     cmd_internal_pi_task_add,
     cmd_internal_pi_task_assign,
     cmd_internal_pi_task_close,
@@ -209,6 +212,9 @@ def main() -> None:
     p_team_new.add_argument(
         "--root", help="directory for the team's projects (default: cwd)"
     )
+    p_team_new.add_argument(
+        "--brief", default="", help="what the team is for, shown to its lead"
+    )
     p_team_attach = team_sub.add_parser(
         "attach", help="add a running agent to a team"
     )
@@ -291,6 +297,13 @@ def main() -> None:
     p_pi_task_assign.add_argument("member")
     p_pi_task_get = pi_sub.add_parser("task_get")
     p_pi_task_get.add_argument("session_id")
+    p_pi_team_notes_get = pi_sub.add_parser("team_notes_get")
+    p_pi_team_notes_get.add_argument("session_id")
+    p_pi_team_notes_set = pi_sub.add_parser("team_notes_set")
+    p_pi_team_notes_set.add_argument("session_id")
+    p_pi_team_notes_set.add_argument("notes")
+    p_pi_lead_context = pi_sub.add_parser("lead_context")
+    p_pi_lead_context.add_argument("session_id")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -402,7 +415,7 @@ def main() -> None:
             sys.exit(cmd_agent_focus(args.id))
     elif args.command == "team":
         if args.team_command == "new":
-            sys.exit(cmd_team_new(args.name, args.repos, args.root))
+            sys.exit(cmd_team_new(args.name, args.repos, args.root, args.brief))
         elif args.team_command == "attach":
             sys.exit(cmd_team_attach(args.team, args.agent, args.name))
         elif args.team_command == "detach":
@@ -475,6 +488,14 @@ def main() -> None:
             )
         elif args.pi_command == "task_get":
             sys.exit(cmd_internal_pi_task_get(args.session_id))
+        elif args.pi_command == "team_notes_get":
+            sys.exit(cmd_internal_pi_team_notes_get(args.session_id))
+        elif args.pi_command == "team_notes_set":
+            sys.exit(
+                cmd_internal_pi_team_notes_set(args.session_id, args.notes)
+            )
+        elif args.pi_command == "lead_context":
+            sys.exit(cmd_internal_pi_lead_context(args.session_id))
         elif args.pi_command == "take_reply":
             sys.exit(
                 cmd_internal_pi_take_reply(args.session_id, args.message_id)
