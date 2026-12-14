@@ -55,6 +55,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
     cmd_internal_pi_task_add,
+    cmd_internal_pi_task_assign,
     cmd_internal_pi_task_close,
     cmd_internal_pi_task_get,
     cmd_internal_pi_task_list,
@@ -284,6 +285,10 @@ def main() -> None:
     p_pi_task_close = pi_sub.add_parser("task_close")
     p_pi_task_close.add_argument("session_id")
     p_pi_task_close.add_argument("task_id", type=int)
+    p_pi_task_assign = pi_sub.add_parser("task_assign")
+    p_pi_task_assign.add_argument("session_id")
+    p_pi_task_assign.add_argument("task_id", type=int)
+    p_pi_task_assign.add_argument("member")
     p_pi_task_get = pi_sub.add_parser("task_get")
     p_pi_task_get.add_argument("session_id")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
@@ -462,6 +467,12 @@ def main() -> None:
             sys.exit(cmd_internal_pi_task_list(args.session_id, args.all))
         elif args.pi_command == "task_close":
             sys.exit(cmd_internal_pi_task_close(args.session_id, args.task_id))
+        elif args.pi_command == "task_assign":
+            sys.exit(
+                cmd_internal_pi_task_assign(
+                    args.session_id, args.task_id, args.member
+                )
+            )
         elif args.pi_command == "task_get":
             sys.exit(cmd_internal_pi_task_get(args.session_id))
         elif args.pi_command == "take_reply":

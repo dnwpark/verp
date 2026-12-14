@@ -6,11 +6,12 @@ from verp.db import (
     TaskInfo,
     add_task,
     all_members,
+    assign_task,
     assigned_tasks,
     close_task,
     team_tasks,
 )
-from verp.teams import _addresses, _session_lead
+from verp.teams import _addresses, _session_lead, send_message
 from verp.time import now_ms
 
 
@@ -85,6 +86,34 @@ def task_close(session_id: str, task_id: int) -> str:
         raise ValueError(f"task #{task_id} is already closed")
     close_task(task.id, now_ms())
     return f"Closed task #{task.id}, {task.title}."
+
+
+def task_assign(session_id: str, task_id: int, member: str) -> str:
+    """Assign the lead's task `task_id` to `member` and send its body as a
+    brief. Nothing changes if the brief can't be sent."""
+    lead = _session_lead(session_id, "task_assign")
+    task = _team_task(lead, task_id)
+    if task.closed_at is not None:
+        raise ValueError(f"task #{task_id} is closed")
+    header = f"Your task #{task.id}: {task.title}"
+    external = _external(task)
+    if external:
+        header += f" ({external})"
+    brief = (
+        f"{header}\n\n{task.body}\n\n"
+        "You can read this task again at any time with task_get."
+    )
+    address, _ = send_message(session_id, member, brief)
+    member_id = next(i for i, a in _addresses().items() if a == address)
+    previous = task.assignee_member_id
+    assign_task(task.id, member_id)
+    result = f"Assigned task #{task.id} to {address} and sent it the brief."
+    if previous is not None and previous != member_id:
+        result += (
+            f" It was assigned to {_addresses().get(previous, 'someone else')},"
+            " who hasn't been told."
+        )
+    return result
 
 
 def task_get(session_id: str) -> str:

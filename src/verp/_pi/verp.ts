@@ -153,6 +153,7 @@ export default function (pi: ExtensionAPI) {
     "task_add",
     "task_list",
     "task_close",
+    "task_assign",
     "task_get",
   ];
 
@@ -786,6 +787,33 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       return taskCommand("task_close", [], [String(params.task)], sessionId(ctx), signal);
+    },
+  });
+
+  pi.registerTool({
+    name: "task_assign",
+    label: "Task assign",
+    description:
+      "Assign one of your team's open tasks to a member or subteam lead, and send it the task's body as its brief. Like team_send, it returns right away and the member's reply arrives later as a message. It fails, and assigns nothing, if the member is stopped or still working on your previous message.",
+    promptSnippet: "Assign a task to a member and send it the brief",
+    promptGuidelines: [
+      "Hand out work with task_assign rather than team_send, so the task records who's doing it and the member can reread its brief with task_get.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      task: Type.Number({ description: "The task ID, eg. 3 for #3" }),
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      return taskCommand(
+        "task_assign",
+        [],
+        [String(params.task), params.member],
+        sessionId(ctx),
+        signal,
+      );
     },
   });
 
