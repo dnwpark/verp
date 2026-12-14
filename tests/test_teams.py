@@ -410,7 +410,9 @@ def test_team_list(verp: Verp) -> None:
     assert verp("team", "new", "platform").returncode == 0
     lead = _lead_session(verp)
     assert verp("_pi", "team_list", lead).stdout.strip() == (
-        "platform has no members yet."
+        "No members yet. The user adds them, eg. with"
+        " `/team join platform/<name>` in a pi session, so ask the user when"
+        " you need one."
     )
 
     _start(verp, "abc-1")

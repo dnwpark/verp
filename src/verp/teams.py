@@ -617,7 +617,11 @@ def team_list(session_id: str) -> str:
         key=lambda m: (m.team_id != lead.team_id, paths[m.team_id], m.name),
     )
     if not listed:
-        return f"{paths[lead.team_id]} has no members yet."
+        return (
+            "No members yet. The user adds them, eg. with"
+            f" `/team join {paths[lead.team_id]}/<name>` in a pi session, so"
+            " ask the user when you need one."
+        )
     rows = []
     for member in listed:
         agent = running_agent(member)
