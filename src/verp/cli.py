@@ -109,6 +109,7 @@ def main() -> None:
           agent                    manage agents
           team                     manage teams of agents
           member                   manage team members
+          config [key] [value]     show or change settings
           pi [args...]             launch pi with verp hooks
 
         project:
@@ -210,6 +211,12 @@ def main() -> None:
         "focus", help="focus terminal window of an agent"
     )
     p_agent_focus.add_argument("id", help="session ID or prefix")
+
+    p_config = sub.add_parser("config", help="show or change settings")
+    p_config.add_argument(
+        "key", nargs="?", help="setting, eg. team.confirm_spawn"
+    )
+    p_config.add_argument("value", nargs="?", help="new value")
 
     p_team = sub.add_parser("team", help="manage teams of agents")
     team_sub = p_team.add_subparsers(dest="team_command", required=True)
@@ -493,6 +500,10 @@ def main() -> None:
             sys.exit(cmd_member_history(args.member))
         elif args.member_command == "resume":
             sys.exit(cmd_member_resume(args.member))
+    elif args.command == "config":
+        from verp.settings import cmd_config
+
+        sys.exit(cmd_config(args.key, args.value))
     elif args.command == "pi":
         sys.exit(cmd_pi(args.args))
     elif args.command == "_pi":

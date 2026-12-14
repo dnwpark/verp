@@ -60,6 +60,7 @@ export default function (pi: ExtensionAPI) {
     role: string;
     prompt: string;
     tools: string[];
+    confirm_spawn: boolean;
   } | null;
   let teamState: TeamState = null;
   let teamFetched = false;
@@ -1010,7 +1011,8 @@ export default function (pi: ExtensionAPI) {
     summary: string,
     what: string,
   ) {
-    if (!ctx.hasUI) return null;
+    // `verp config team.confirm_spawn false` turns the confirmation off.
+    if (!ctx.hasUI || teamState?.confirm_spawn === false) return null;
     if (await ctx.ui.confirm(title, summary)) return null;
     const reason = await ctx.ui.input("Why not? This goes back to the lead.", "optional");
     const why = reason?.trim() ? ` Their reason: ${reason.trim()}` : "";
