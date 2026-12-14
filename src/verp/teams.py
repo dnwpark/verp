@@ -82,43 +82,47 @@ def team_name_error(name: str) -> str | None:
     return project_name_error(name)
 
 
-def cmd_team_new(
-    name: str, repos: list[str], root: str | None, brief: str = ""
-) -> int:
+def create_team(
+    name: str,
+    parent: TeamInfo | None,
+    root_dir: Path,
+    repos: list[str],
+    brief: str,
+) -> str | None:
+    """Create team `name`, under `parent` if given, with its lead project
+    `<team path>/_` and its lead. Returns why it can't, if so. The project's
+    output goes to stdout and errors to stderr."""
     problem = team_name_error(name)
     if problem is not None:
-        err(f"invalid team name '{name}': {problem}")
-        return 1
-    if find_team(name) is not None:
-        err(f"team '{name}' already exists")
-        return 1
-
-    root_dir = Path(root).resolve() if root else Path.cwd().resolve()
+        return f"invalid team name '{name}': {problem}"
+    path = (
+        name
+        if parent is None
+        else f"{team_paths(all_teams())[parent.id]}/{name}"
+    )
+    if find_team(path) is not None:
+        return f"team '{path}' already exists"
     if not root_dir.is_dir():
-        err(f"root {root_dir} is not a directory")
-        return 1
+        return f"root {root_dir} is not a directory"
 
     # The lead's project is `<team>/_`, a sibling of its members' projects.
-    lead_project = f"{name}/{LEAD_PROJECT_SEGMENT}"
+    lead_project = f"{path}/{LEAD_PROJECT_SEGMENT}"
     resolved = resolve_new_project(lead_project, root_dir)
     if isinstance(resolved, str):
-        err(resolved)
-        return 1
+        return resolved
     project_name, project_dir = resolved
     if project_name != lead_project:
         # The root is inside a folder of a nested project, so the lead's
         # project would be named relative to that project's root instead.
         outer = project_dir.parents[len(project_name.split("/")) - 1]
-        err(f"{root_dir} is inside projects rooted at {outer}; use that root")
-        return 1
+        return f"{root_dir} is inside projects rooted at {outer}; use that root"
 
-    rc = new_project(project_name, project_dir, repos)
-    if rc != 0:
-        return rc
+    if new_project(project_name, project_dir, repos) != 0:
+        return f"couldn't create the project {project_name}"
 
     add_team(
         name=name,
-        parent_team_id=None,
+        parent_team_id=None if parent is None else parent.id,
         root_dir=str(root_dir),
         lead_name=LEAD_NAME,
         lead_session_id=str(uuid.uuid4()),
@@ -126,6 +130,17 @@ def cmd_team_new(
         created_at=now_ms(),
         brief=brief.strip(),
     )
+    return None
+
+
+def cmd_team_new(
+    name: str, repos: list[str], root: str | None, brief: str = ""
+) -> int:
+    root_dir = Path(root).resolve() if root else Path.cwd().resolve()
+    problem = create_team(name, None, root_dir, repos, brief)
+    if problem is not None:
+        err(problem)
+        return 1
     print(f"created team '{name}' with lead {name}/{LEAD_NAME}")
     return 0
 
@@ -234,6 +249,7 @@ def team_tools(member: MemberInfo) -> list[str]:
             "team_resume",
             "team_stop",
             "team_spawn",
+            "team_create_subteam",
         ]
     return ["task_get"]
 

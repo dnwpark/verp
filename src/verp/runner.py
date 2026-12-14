@@ -346,3 +346,54 @@ def team_spawn(
         return f"{created} {task_assign(session_id, task_id, name)}"
     send_message(session_id, name, brief or "")
     return f"{created} Sent it the brief."
+
+
+def team_create_subteam(
+    session_id: str, name: str, repos: list[str], brief: str
+) -> str:
+    """Create subteam `name` under the lead's team, with its lead project
+    and lead, start the lead in tmux and send it `brief`."""
+    import contextlib
+    import io
+
+    from verp.git import REPO_DIR
+    from verp.teams import LEAD_NAME, create_team, find_team
+
+    lead = _session_lead(session_id, "team_create_subteam")
+    teams = all_teams()
+    parent = next(t for t in teams if t.id == lead.team_id)
+    if not brief.strip():
+        raise ValueError("the brief is empty")
+    missing = [r for r in repos if not (REPO_DIR / r).is_dir()]
+    if missing:
+        raise ValueError(
+            f"repos not cloned: {', '.join(missing)}. Ask the user to clone them."
+        )
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+        problem = create_team(name, parent, Path(parent.root_dir), repos, brief)
+    if problem is not None:
+        detail = output.getvalue().strip()
+        raise ValueError(problem + (f": {detail}" if detail else ""))
+
+    path = f"{team_paths(all_teams())[parent.id]}/{name}"
+    team = find_team(path)
+    assert team is not None
+    sub_lead = next(
+        m for m in all_members() if m.team_id == team.id and m.name == LEAD_NAME
+    )
+    address = f"{path}/{LEAD_NAME}"
+    window = start_in_tmux(sub_lead)
+    created = (
+        f"Created subteam {path}, with its lead {address} in"
+        f" {sub_lead.cwd}, and started the lead in tmux. The user can watch"
+        f" it with `{attach_command(window)}`."
+    )
+    if wait_until_running(sub_lead) is None:
+        return (
+            f"{created} It hadn't registered after {_START_TIMEOUT:.0f}"
+            " seconds, so it hasn't had the brief. Send it once team_list"
+            " shows it running."
+        )
+    send_message(session_id, f"{name}/{LEAD_NAME}", brief)
+    return f"{created} Sent it the brief. Its reply will arrive as a message."

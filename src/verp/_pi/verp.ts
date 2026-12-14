@@ -160,6 +160,7 @@ export default function (pi: ExtensionAPI) {
     "team_resume",
     "team_stop",
     "team_spawn",
+    "team_create_subteam",
   ];
 
   function applyTeamTools() {
@@ -896,6 +897,73 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  // Creating members and subteams waits for the user's confirmation in the
+  // lead's terminal. Returns the tool result to give the lead if the user
+  // declines, with their reason.
+  async function askUser(
+    ctx: ExtensionContext,
+    title: string,
+    summary: string,
+    what: string,
+  ) {
+    if (!ctx.hasUI) return null;
+    if (await ctx.ui.confirm(title, summary)) return null;
+    const reason = await ctx.ui.input("Why not? This goes back to the lead.", "optional");
+    const why = reason?.trim() ? ` Their reason: ${reason.trim()}` : "";
+    return {
+      content: [{ type: "text" as const, text: `The user declined to ${what}.${why}` }],
+      details: {},
+    };
+  }
+
+  pi.registerTool({
+    name: "team_create_subteam",
+    label: "Team create subteam",
+    description:
+      "Create a subteam under your team for a large piece of work that needs several members: its lead project, named <team>/<name>/_, with worktrees for the given repos, and its lead, which is started in tmux and sent the brief. The subteam's lead plans its own work and members, and reports back to you. The user confirms first and may decline with a reason.",
+    promptSnippet: "Create a subteam with its own lead",
+    promptGuidelines: [
+      "Create a subteam only for work big enough to need several members coordinating, eg. a whole project. Smaller work needs a member, made with team_spawn.",
+      "If the user declines, follow their reason. Don't try again with the same request.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      name: Type.String({ description: "The subteam's name, eg. user-auth" }),
+      repos: Type.Array(Type.String(), {
+        description: "Already-cloned repos for the subteam lead's project, as in `verp repo list`",
+      }),
+      brief: Type.String({
+        description: "The subteam's brief. It's kept as the subteam's brief and sent to its lead.",
+      }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const team = teamState?.team ?? "the team";
+      const summary = [
+        `Subteam: ${team}/${params.name}, led by ${team}/${params.name}/lead`,
+        `Repos: ${params.repos.length ? params.repos.join(", ") : "none"}`,
+        "",
+        params.brief.split("\n").slice(0, 12).join("\n"),
+      ].join("\n");
+      const declined = await askUser(
+        ctx,
+        `Create subteam ${team}/${params.name}?`,
+        summary,
+        `create the subteam ${params.name}`,
+      );
+      if (declined) return declined;
+      const flags = params.repos.flatMap((repo) => ["--repo", repo]);
+      const result = await pi.exec(
+        "verp",
+        ["_pi", "team_create_subteam", ...flags, "--", sessionId(ctx), params.name, params.brief],
+        { signal, timeout: 5 * 60_000 },
+      );
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_create_subteam failed");
+      }
+      return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
+    },
+  });
+
   pi.registerTool({
     name: "team_spawn",
     label: "Team spawn",
@@ -925,24 +993,13 @@ export default function (pi: ExtensionAPI) {
         "",
         work,
       ].join("\n");
-      if (ctx.hasUI) {
-        const ok = await ctx.ui.confirm(`Spawn ${team}/${params.name}?`, summary);
-        if (!ok) {
-          const reason = await ctx.ui.input(
-            "Why not? This goes back to the lead.",
-            "optional",
-          );
-          return {
-            content: [
-              {
-                type: "text",
-                text: `The user declined to spawn ${params.name}.${reason?.trim() ? ` Their reason: ${reason.trim()}` : ""}`,
-              },
-            ],
-            details: {},
-          };
-        }
-      }
+      const declined = await askUser(
+        ctx,
+        `Spawn ${team}/${params.name}?`,
+        summary,
+        `spawn ${params.name}`,
+      );
+      if (declined) return declined;
       const flags = params.repos.flatMap((repo) => ["--repo", repo]);
       if (params.task !== undefined) flags.push("--task", String(params.task));
       if (params.brief) flags.push("--brief", params.brief);

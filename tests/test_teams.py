@@ -399,6 +399,7 @@ def test_team_tools_by_role(verp: Verp) -> None:
         "team_resume",
         "team_stop",
         "team_spawn",
+        "team_create_subteam",
     ]
     _start(verp, "abc-1")
     assert (
@@ -1460,6 +1461,7 @@ def _spawning_tmux(tmp_path: Path, data_dir: Path) -> dict[str, str]:
         "    sys.exit(1)\n"
         "address = args[-1]\n"
         "team, name = address.rsplit('/', 1)\n"
+        "team = team.split('/')[-1]\n"
         f"conn = sqlite3.connect({str(data_dir / 'verp.db')!r})\n"
         "session = conn.execute(\n"
         "    'SELECT m.session_id FROM members m JOIN teams t ON t.id = m.team_id'\n"
@@ -1558,3 +1560,55 @@ def test_ui_prompt_status(verp: Verp) -> None:
     verp("_pi", "hook_ui_prompt", "abc-1", "/w/x", "start", "3")
     verp("_pi", "hook_ui_prompt", "abc-1", "/w/x", "end-idle", "4")
     assert status() == "waiting_prompt"
+
+
+def test_team_create_subteam(verp: Verp, tmp_path: Path) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    env = _spawning_tmux(tmp_path, work.parent / "data")
+
+    result = verp(
+        "_pi",
+        "team_create_subteam",
+        "--repo",
+        "origin",
+        "--",
+        lead,
+        "user-auth",
+        "Build sign-in.",
+        extra_env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith(
+        "Created subteam platform/user-auth, with its lead platform/user-auth/lead"
+    )
+    assert result.stdout.strip().endswith("Its reply will arrive as a message.")
+    assert (work / "platform" / "user-auth" / "_" / "origin").is_dir()
+    with _db(verp) as conn:
+        team = conn.execute(
+            "SELECT * FROM teams WHERE name = 'user-auth'"
+        ).fetchone()
+        sub_lead = conn.execute(
+            "SELECT * FROM members WHERE team_id = ?", (team["id"],)
+        ).fetchone()
+    assert team["parent_team_id"] == 1 and team["brief"] == "Build sign-in."
+    assert sub_lead["name"] == "lead" and sub_lead["role"] == "lead"
+    assert _inbox(verp, sub_lead["session_id"])[0]["body"] == "Build sign-in."
+    tree = verp("team", "tree").stdout
+    assert "    user-auth/" in tree
+
+    def err(*args: str) -> str:
+        result = verp("_pi", "team_create_subteam", *args, extra_env=env)
+        assert result.returncode == 1
+        return result.stderr
+
+    assert "already exists" in err("--", lead, "user-auth", "again")
+    assert "invalid team name" in err("--", lead, "_x", "b")
+    assert "brief is empty" in err("--", lead, "infra", " ")
+    assert "repos not cloned: nope" in err(
+        "--repo", "nope", "--", lead, "infra", "b"
+    )
+    assert "only available to team leads" in err(
+        "--", sub_lead["session_id"] + "x", "infra", "b"
+    )

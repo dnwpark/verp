@@ -360,6 +360,16 @@ def cmd_internal_pi_team_spawn(
     )
 
 
+def cmd_internal_pi_team_create_subteam(
+    session_id: str, name: str, repos: list[str], brief: str
+) -> int:
+    from verp.runner import team_create_subteam
+
+    return _task_command(
+        lambda: team_create_subteam(session_id, name, repos, brief)
+    )
+
+
 def cmd_internal_pi_take_reply(session_id: str, message_id: int) -> int:
     from verp.teams import take_ask_reply
 
@@ -417,6 +427,7 @@ __all__ = [
     "cmd_internal_pi_team_list",
     "cmd_internal_pi_team_send",
     "cmd_internal_pi_take_reply",
+    "cmd_internal_pi_team_create_subteam",
     "cmd_internal_pi_team_spawn",
     "cmd_internal_pi_team_resume",
     "cmd_internal_pi_team_stop",
