@@ -409,10 +409,7 @@ def team_retire(session_id: str, member: str) -> str:
     target = _find_reachable(lead, member, all_members())
     address = _addresses()[target.id]
     if target.role == MemberRole.LEAD:
-        raise ValueError(
-            f"{address} leads a subteam, and subteams can't be retired yet."
-            " Ask the user to delete the subteam with `verp team delete`."
-        )
+        return _retire_subteam(target, address)
     if stop_member(target):
         # Give pi a moment to shut down and reply to any open message.
         deadline = time.monotonic() + 10
@@ -566,3 +563,33 @@ def team_handoff(
         )
     send_message(session_id, address, message)
     return result + " Sent your message. Its reply will arrive as a message."
+
+
+def _retire_subteam(sub_lead: MemberInfo, address: str) -> str:
+    """Stop every running member of the subteam `sub_lead` leads and of
+    the teams below it, and archive them all. Their projects stay."""
+    from verp.db import archive_teams
+    from verp.teams import subteam_ids
+    from verp.time import now_ms
+
+    teams = all_teams()
+    team = next(t for t in teams if t.id == sub_lead.team_id)
+    ids = subteam_ids(team, teams)
+    members = [m for m in all_members() if m.team_id in ids]
+    stopping = [m for m in members if stop_member(m)]
+    deadline = time.monotonic() + 10
+    while (
+        any(running_agent(m) is not None for m in stopping)
+        and time.monotonic() < deadline
+    ):
+        time.sleep(0.3)
+    archive_teams(ids, now_ms())
+    path = team_paths(teams)[team.id]
+    count = len(members)
+    return (
+        f"Retired the subteam {path}, with its {count}"
+        f" member{'s' if count != 1 else ''} and"
+        f" {len(ids) - 1} subteam{'s' if len(ids) != 2 else ''} below it."
+        " Their projects stay for review or merge. Its messages with you stay"
+        f" readable with team_history on {team.name}/lead."
+    )

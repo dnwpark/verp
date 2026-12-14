@@ -85,6 +85,7 @@ class TeamInfo:
     brief: str = ""
     # The lead's plan and decisions, kept across compaction and sessions.
     notes: str = ""
+    archived_at: int | None = None
 
 
 @dataclass
@@ -137,7 +138,7 @@ class AgentInfo:
 
 
 _VERSIONS_DIR = Path(__file__).parent / "_versions"
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 
 
 def _db_path(data_dir: Path) -> Path:
@@ -465,6 +466,12 @@ def _migrate_to_v32(conn: sqlite3.Connection, data_dir: Path) -> None:
     conn.execute("ALTER TABLE teams ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
 
 
+def _migrate_to_v33(conn: sqlite3.Connection, data_dir: Path) -> None:
+    # Retired subteams are archived. Their names stay taken, since the
+    # unique constraints are part of the table.
+    conn.execute("ALTER TABLE teams ADD COLUMN archived_at INTEGER")
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -498,6 +505,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     30: _migrate_to_v30,
     31: _migrate_to_v31,
     32: _migrate_to_v32,
+    33: _migrate_to_v33,
 }
 
 
@@ -934,12 +942,13 @@ def find_agents(fragment: str) -> list[AgentInfo]:
 
 
 def all_teams() -> list[TeamInfo]:
+    """Every team, archived ones included, so that paths always resolve."""
     if not _db_path(DATA_DIR).exists():
         return []
     with _db() as conn:
         rows = conn.execute(
-            "SELECT id, name, parent_team_id, root_dir, created_at, brief, notes"
-            " FROM teams ORDER BY id"
+            "SELECT id, name, parent_team_id, root_dir, created_at, brief, notes,"
+            " archived_at FROM teams ORDER BY id"
         ).fetchall()
     return [
         TeamInfo(
@@ -954,6 +963,9 @@ def all_teams() -> list[TeamInfo]:
             created_at=int(row["created_at"]),
             brief=str(row["brief"]),
             notes=str(row["notes"]),
+            archived_at=(
+                None if row["archived_at"] is None else int(row["archived_at"])
+            ),
         )
         for row in rows
     ]
@@ -1362,4 +1374,20 @@ def set_setting_text(key: str, value: str) -> None:
             conn.execute(
                 "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
                 (f"setting:{key}", value),
+            )
+
+
+def archive_teams(team_ids: list[int], archived_at: int) -> None:
+    """Archive these teams and their active members."""
+    marks = ",".join("?" * len(team_ids))
+    with _db() as conn:
+        with conn:
+            conn.execute(
+                f"UPDATE teams SET archived_at = ? WHERE id IN ({marks})",
+                [archived_at, *team_ids],
+            )
+            conn.execute(
+                f"UPDATE members SET archived_at = ? WHERE team_id IN ({marks})"
+                " AND archived_at IS NULL",
+                [archived_at, *team_ids],
             )

@@ -754,8 +754,11 @@ class AgentMonitor:
                     f"{paths[receiver.team_id]}/{receiver.name}"
                 )
             self._waiting_on = waiting_on
+            shown = [
+                t for t in teams if self._show_archived or t.archived_at is None
+            ]
             self._team_rows = team_tree_rows(
-                teams, members, agents, open_tasks(), self._show_tasks
+                shown, members, agents, open_tasks(), self._show_tasks
             )
             if (
                 self._message is not None

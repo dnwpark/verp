@@ -442,7 +442,9 @@ def cmd_internal_pi_team_paths() -> int:
     from verp.db import all_teams
     from verp.teams import team_paths
 
-    print(json.dumps(sorted(team_paths(all_teams()).values())))
+    paths = team_paths(all_teams())
+    active = [paths[t.id] for t in all_teams() if t.archived_at is None]
+    print(json.dumps(sorted(active)))
     return 0
 
 

@@ -1194,7 +1194,7 @@ export default function (pi: ExtensionAPI) {
     name: "team_retire",
     label: "Team retire",
     description:
-      "Finish with one of your members: stop it if it's running and remove it from the team. Its project, branch and pull requests stay, for review or merge. Its conversation stays in history, and team_history still shows your messages with it.",
+      "Finish with one of your members: stop it if it's running and remove it from the team. Its project, branch and pull requests stay, for review or merge. Its conversation stays in history, and team_history still shows your messages with it. Given a subteam's lead, it retires the whole subteam, with its members and any subteams below it.",
     promptSnippet: "Retire a team member whose work is done",
     promptGuidelines: [
       "Retire a member once its work is done, eg. its pull requests are merged, or when it's no longer needed. Reassign or close its open tasks first.",

@@ -71,10 +71,33 @@ def team_paths(teams: list[TeamInfo]) -> dict[int, str]:
     return paths
 
 
-def find_team(path: str) -> TeamInfo | None:
+def active_teams() -> list[TeamInfo]:
+    return [t for t in all_teams() if t.archived_at is None]
+
+
+def find_team(path: str, include_archived: bool = False) -> TeamInfo | None:
     teams = all_teams()
     paths = team_paths(teams)
-    return next((t for t in teams if paths[t.id] == path.strip("/")), None)
+    return next(
+        (
+            t
+            for t in teams
+            if paths[t.id] == path.strip("/")
+            and (include_archived or t.archived_at is None)
+        ),
+        None,
+    )
+
+
+def subteam_ids(team: TeamInfo, teams: list[TeamInfo]) -> list[int]:
+    """`team` and every team below it."""
+    paths = team_paths(teams)
+    path = paths[team.id]
+    return [
+        t.id
+        for t in teams
+        if paths[t.id] == path or paths[t.id].startswith(f"{path}/")
+    ]
 
 
 def team_name_error(name: str) -> str | None:
@@ -101,7 +124,13 @@ def create_team(
         if parent is None
         else f"{team_paths(all_teams())[parent.id]}/{name}"
     )
-    if find_team(path) is not None:
+    existing = find_team(path, include_archived=True)
+    if existing is not None and existing.archived_at is not None:
+        return (
+            f"a retired team is still named '{path}'. `verp team delete {path}`"
+            " frees the name."
+        )
+    if existing is not None:
         return f"team '{path}' already exists"
     if not root_dir.is_dir():
         return f"root {root_dir} is not a directory"
@@ -152,18 +181,14 @@ def cmd_team_delete(path: str) -> int:
     from verp.commands import delete_project_interactively
     from verp.db import all_project_infos, delete_team_records, team_tasks
 
-    team = find_team(path)
+    team = find_team(path, include_archived=True)
     if team is None:
         err(f"no team '{path}'")
         return 1
     teams = all_teams()
     paths = team_paths(teams)
     path = paths[team.id]
-    ids = [
-        t.id
-        for t in teams
-        if paths[t.id] == path or paths[t.id].startswith(f"{path}/")
-    ]
+    ids = subteam_ids(team, teams)
     members = [
         m for m in all_members(include_archived=True) if m.team_id in ids
     ]
@@ -224,11 +249,11 @@ def _member_state(
 
 
 def cmd_team_list() -> int:
-    teams = all_teams()
+    teams = active_teams()
     if not teams:
         print("no teams")
         return 0
-    paths = team_paths(teams)
+    paths = team_paths(all_teams())
     members = all_members()
     for team in sorted(teams, key=lambda t: paths[t.id]):
         count = sum(1 for m in members if m.team_id == team.id)
@@ -242,7 +267,7 @@ def cmd_team_list() -> int:
 
 
 def cmd_team_tree() -> int:
-    teams = all_teams()
+    teams = active_teams()
     if not teams:
         print("no teams")
         return 0
