@@ -396,6 +396,8 @@ def test_team_tools_by_role(verp: Verp) -> None:
         "task_get",
         "team_notes_get",
         "team_notes_set",
+        "team_resume",
+        "team_stop",
     ]
     _start(verp, "abc-1")
     assert (
@@ -1288,3 +1290,154 @@ def test_team_notes_and_lead_context(verp: Verp) -> None:
     assert "## Brief" not in infra and "## Notes" in infra
     result = verp("_pi", "team_notes_set", "--", "abc-1", "x")
     assert "only available to team leads" in result.stderr
+
+
+def _fake_tmux(
+    tmp_path: Path, register: str | None = None
+) -> tuple[dict[str, str], Path]:
+    """A tmux that records its arguments. With `register`, it also
+    registers that session as a running agent, as if the member started."""
+    import sys
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    record = tmp_path / "tmux.log"
+    register_line = (
+        f'"{sys.executable}" -c "from verp.cli import main; main()"'
+        f" _pi hook_session_start {register} /w/x '' startup 0\n"
+        if register
+        else ""
+    )
+    tmux = bin_dir / "tmux"
+    tmux.write_text(
+        "#!/bin/sh\n"
+        f'echo "$@" >> "{record}"\n'
+        'case "$3" in\n'
+        '  has-session) [ -f "' + str(tmp_path / "has") + '" ]; exit $? ;;\n'
+        "  new-session|new-window)\n"
+        f'    touch "{tmp_path / "has"}"\n'
+        f"    {register_line}"
+        '    echo "verp-platform:1" ;;\n'
+        "esac\n"
+    )
+    tmux.chmod(0o755)
+    return {"PATH": f"{bin_dir}:{os.environ['PATH']}"}, record
+
+
+def test_team_resume_in_tmux(verp: Verp, tmp_path: Path) -> None:
+    lead = _team_with_docs(verp)
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    with _db(verp) as conn:
+        conn.execute(
+            "UPDATE members SET cwd = ? WHERE name = 'docs'", (str(docs_dir),)
+        )
+    env, record = _fake_tmux(tmp_path)
+
+    running = verp("_pi", "team_resume", "--", lead, "docs", extra_env=env)
+    assert running.returncode == 1 and "already running" in running.stderr
+
+    verp("_pi", "hook_session_end", "abc-1", "0")
+    started = verp("_pi", "team_resume", "--", lead, "docs", extra_env=env)
+    assert started.returncode == 0, started.stderr
+    assert (
+        started.stdout.strip()
+        == "Started platform/docs in tmux. The user can watch it with"
+        " `tmux -L verp attach -t verp-platform:1`."
+    )
+    calls = record.read_text().splitlines()
+    assert calls[0] == "-L verp has-session -t =verp-platform"
+    new = calls[1].split()
+    assert new[:5] == ["-L", "verp", "new-session", "-d", "-s"]
+    assert new[5] == "verp-platform"
+    assert new[new.index("-n") + 1] == "docs"
+    assert new[new.index("-c") + 1] == str(docs_dir)
+    assert any(a.startswith("VERP_DATA_DIR=") for a in new)
+    assert new[-3:] == ["member", "resume", "platform/docs"]
+
+    # The session exists now, so the next member gets a window in it.
+    _start(verp, "def-1")
+    assert (
+        verp("team", "attach", "platform", "def", "--name", "api").returncode
+        == 0
+    )
+    with _db(verp) as conn:
+        conn.execute(
+            "UPDATE members SET cwd = ? WHERE name = 'api'", (str(docs_dir),)
+        )
+    verp("_pi", "hook_session_end", "def-1", "0")
+    assert (
+        verp("_pi", "team_resume", "--", lead, "api", extra_env=env).returncode
+        == 0
+    )
+    assert (
+        record.read_text()
+        .splitlines()[-1]
+        .startswith("-L verp new-window -d -t =verp-platform: -c")
+    )
+
+    result = verp("_pi", "team_resume", "--", "abc-1", "lead", extra_env=env)
+    assert "only available to team leads" in result.stderr
+
+
+def test_team_resume_with_message(verp: Verp, tmp_path: Path) -> None:
+    lead = _team_with_docs(verp)
+    with _db(verp) as conn:
+        conn.execute(
+            "UPDATE members SET cwd = ? WHERE name = 'docs'", (str(tmp_path),)
+        )
+    verp("_pi", "hook_session_end", "abc-1", "0")
+    env, _ = _fake_tmux(tmp_path, register="abc-1")
+    result = verp(
+        "_pi",
+        "team_resume",
+        "--message",
+        "carry on",
+        "--",
+        lead,
+        "docs",
+        extra_env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Sent your message." in result.stdout
+    assert _inbox(verp, "abc-1")[0]["body"] == "carry on"
+
+
+def test_team_stop(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    stand_in = subprocess.Popen(["sleep", "60"])
+    try:
+        # Register docs as running under the stand-in's pid.
+        verp(
+            "_pi",
+            "hook_session_start",
+            "def-1",
+            "/w/x",
+            "",
+            "startup",
+            "0",
+            extra_env={"VERP_PID": str(stand_in.pid)},
+        )
+        assert (
+            verp(
+                "team", "attach", "platform", "def", "--name", "api"
+            ).returncode
+            == 0
+        )
+        result = verp("_pi", "team_stop", "--", lead, "api")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.startswith("Stopped platform/api.")
+        assert stand_in.wait(timeout=5) == -15
+    finally:
+        stand_in.kill()
+    stopped = verp("_pi", "team_stop", "--", lead, "api")
+    assert stopped.returncode == 1 and "isn't running" in stopped.stderr
+
+
+def test_verp_team_resume_runs_the_lead(verp: Verp) -> None:
+    assert verp("team", "new", "platform").returncode == 0
+    with _db(verp) as conn:
+        conn.execute("UPDATE members SET cwd = '/nonexistent'")
+    result = verp("team", "resume", "platform")
+    assert result.returncode == 1
+    assert "'platform/lead' works in /nonexistent" in result.stderr

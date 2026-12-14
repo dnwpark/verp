@@ -54,6 +54,8 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_resume,
+    cmd_internal_pi_team_stop,
     cmd_internal_pi_team_notes_get,
     cmd_internal_pi_team_notes_set,
     cmd_internal_pi_lead_context,
@@ -225,6 +227,10 @@ def main() -> None:
         "detach", help="take a member out of its team"
     )
     p_team_detach.add_argument("member", help="<team path>/<member>")
+    p_team_resume = team_sub.add_parser(
+        "resume", help="resume a team's lead in this terminal"
+    )
+    p_team_resume.add_argument("team", help="team path, eg. platform")
     team_sub.add_parser("list", help="list teams")
     team_sub.add_parser("tree", help="show teams and their members")
 
@@ -304,6 +310,13 @@ def main() -> None:
     p_pi_team_notes_set.add_argument("notes")
     p_pi_lead_context = pi_sub.add_parser("lead_context")
     p_pi_lead_context.add_argument("session_id")
+    p_pi_team_resume = pi_sub.add_parser("team_resume")
+    p_pi_team_resume.add_argument("session_id")
+    p_pi_team_resume.add_argument("member")
+    p_pi_team_resume.add_argument("--message")
+    p_pi_team_stop = pi_sub.add_parser("team_stop")
+    p_pi_team_stop.add_argument("session_id")
+    p_pi_team_stop.add_argument("member")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -420,6 +433,8 @@ def main() -> None:
             sys.exit(cmd_team_attach(args.team, args.agent, args.name))
         elif args.team_command == "detach":
             sys.exit(cmd_team_detach(args.member))
+        elif args.team_command == "resume":
+            sys.exit(cmd_member_resume(f"{args.team.strip('/')}/lead"))
         elif args.team_command == "list":
             sys.exit(cmd_team_list())
         elif args.team_command == "tree":
@@ -496,6 +511,14 @@ def main() -> None:
             )
         elif args.pi_command == "lead_context":
             sys.exit(cmd_internal_pi_lead_context(args.session_id))
+        elif args.pi_command == "team_resume":
+            sys.exit(
+                cmd_internal_pi_team_resume(
+                    args.session_id, args.member, args.message
+                )
+            )
+        elif args.pi_command == "team_stop":
+            sys.exit(cmd_internal_pi_team_stop(args.session_id, args.member))
         elif args.pi_command == "take_reply":
             sys.exit(
                 cmd_internal_pi_take_reply(args.session_id, args.message_id)
