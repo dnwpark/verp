@@ -117,6 +117,20 @@ def test_migrate_from_zero(data_dir: Path) -> None:
         ]
         assert _pk(conn, "messages") == {"id"}
 
+        # --- tasks ---
+        assert _columns(conn, "tasks") == [
+            ("id", "INTEGER", False),
+            ("team_id", "INTEGER", True),
+            ("title", "TEXT", True),
+            ("body", "TEXT", True),
+            ("assignee_member_id", "INTEGER", False),
+            ("external_ref", "TEXT", False),
+            ("external_url", "TEXT", False),
+            ("created_at", "INTEGER", True),
+            ("closed_at", "INTEGER", False),
+        ]
+        assert _pk(conn, "tasks") == {"id"}
+
         # --- no sessions table ---
         assert _columns(conn, "sessions") == []
 

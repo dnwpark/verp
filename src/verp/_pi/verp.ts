@@ -150,6 +150,10 @@ export default function (pi: ExtensionAPI) {
     "team_send",
     "team_ask",
     "team_history",
+    "task_add",
+    "task_list",
+    "task_close",
+    "task_get",
   ];
 
   function applyTeamTools() {
@@ -710,6 +714,91 @@ export default function (pi: ExtensionAPI) {
         throw new Error(result.stderr.trim() || "verp _pi team_peek failed");
       }
       return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
+    },
+  });
+
+  // Task tools all run `verp _pi <tool> -- <session id> ...args` and return
+  // its output.
+  async function taskCommand(
+    tool: string,
+    flags: string[],
+    args: string[],
+    sessionId: string,
+    signal?: AbortSignal,
+  ) {
+    const result = await pi.exec("verp", ["_pi", tool, ...flags, "--", sessionId, ...args], {
+      signal,
+      timeout: 10_000,
+    });
+    if (result.code !== 0) {
+      throw new Error(result.stderr.trim() || `verp _pi ${tool} failed`);
+    }
+    return { content: [{ type: "text" as const, text: result.stdout.trim() }], details: {} };
+  }
+
+  pi.registerTool({
+    name: "task_add",
+    label: "Task add",
+    description:
+      "Add a task to your team: a piece of work with a title and a body. The body is the brief its assignee gets, so write it with the Goal, Context, Scope, Acceptance and Interfaces headings. Optionally link an external issue, eg. a Linear issue ID and URL.",
+    promptSnippet: "Add a task to your team",
+    defaultActive: false,
+    parameters: Type.Object({
+      title: Type.String({ description: "A short title" }),
+      body: Type.String({ description: "The brief, which must stand on its own" }),
+      external_ref: Type.Optional(Type.String({ description: "An external issue ID, eg. ENG-123" })),
+      external_url: Type.Optional(Type.String({ description: "The external issue's URL" })),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const flags: string[] = [];
+      if (params.external_ref) flags.push("--ref", params.external_ref);
+      if (params.external_url) flags.push("--url", params.external_url);
+      return taskCommand("task_add", flags, [params.title, params.body], sessionId(ctx), signal);
+    },
+  });
+
+  pi.registerTool({
+    name: "task_list",
+    label: "Task list",
+    description:
+      "List your team's tasks, one per line: ID, open or closed, title, assignee and external issue.",
+    promptSnippet: "List your team's tasks",
+    defaultActive: false,
+    parameters: Type.Object({
+      include_closed: Type.Optional(
+        Type.Boolean({ description: "Also list closed tasks. Defaults to false." }),
+      ),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const flags = params.include_closed ? ["--all"] : [];
+      return taskCommand("task_list", flags, [], sessionId(ctx), signal);
+    },
+  });
+
+  pi.registerTool({
+    name: "task_close",
+    label: "Task close",
+    description: "Close one of your team's tasks once its work is done or no longer needed.",
+    promptSnippet: "Close a team task",
+    defaultActive: false,
+    parameters: Type.Object({
+      task: Type.Number({ description: "The task ID, eg. 3 for #3" }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      return taskCommand("task_close", [], [String(params.task)], sessionId(ctx), signal);
+    },
+  });
+
+  pi.registerTool({
+    name: "task_get",
+    label: "Task get",
+    description:
+      "Read the tasks assigned to you, with their full briefs and any external issue. Use it to recall your task, eg. after your conversation was compacted.",
+    promptSnippet: "Read your assigned task",
+    defaultActive: false,
+    parameters: Type.Object({}),
+    async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
+      return taskCommand("task_get", [], [], sessionId(ctx), signal);
     },
   });
 

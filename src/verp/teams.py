@@ -221,8 +221,12 @@ def team_tools(member: MemberInfo) -> list[str]:
             "team_send",
             "team_ask",
             "team_history",
+            "task_add",
+            "task_list",
+            "task_close",
+            "task_get",
         ]
-    return []
+    return ["task_get"]
 
 
 def team_state(session_id: str) -> dict[str, str | list[str]] | None:

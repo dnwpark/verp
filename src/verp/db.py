@@ -61,6 +61,19 @@ class MessageInfo:
 
 
 @dataclass
+class TaskInfo:
+    id: int
+    team_id: int
+    title: str
+    body: str
+    assignee_member_id: int | None
+    external_ref: str | None
+    external_url: str | None
+    created_at: int
+    closed_at: int | None
+
+
+@dataclass
 class TeamInfo:
     id: int
     name: str
@@ -119,7 +132,7 @@ class AgentInfo:
 
 
 _VERSIONS_DIR = Path(__file__).parent / "_versions"
-SCHEMA_VERSION = 30
+SCHEMA_VERSION = 31
 
 
 def _db_path(data_dir: Path) -> Path:
@@ -423,6 +436,24 @@ def _migrate_to_v30(conn: sqlite3.Connection, data_dir: Path) -> None:
     conn.execute("ALTER TABLE agents ADD COLUMN context_window INTEGER")
 
 
+def _migrate_to_v31(conn: sqlite3.Connection, data_dir: Path) -> None:
+    # A team's tasks: what the work is and who's doing it. A task is open
+    # until `closed_at` is set.
+    conn.execute("""
+        CREATE TABLE tasks (
+            id                 INTEGER PRIMARY KEY,
+            team_id            INTEGER NOT NULL REFERENCES teams(id),
+            title              TEXT NOT NULL,
+            body               TEXT NOT NULL,
+            assignee_member_id INTEGER REFERENCES members(id),
+            external_ref       TEXT,
+            external_url       TEXT,
+            created_at         INTEGER NOT NULL,
+            closed_at          INTEGER
+        )
+    """)
+
+
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     1: _migrate_to_v1,
     2: _migrate_to_v2,
@@ -454,6 +485,7 @@ _MIGRATIONS: dict[int, Callable[[sqlite3.Connection, Path], None]] = {
     28: _migrate_to_v28,
     29: _migrate_to_v29,
     30: _migrate_to_v30,
+    31: _migrate_to_v31,
 }
 
 
@@ -1155,3 +1187,81 @@ def member_messages(member_id: int) -> list[MessageInfo]:
             (member_id, member_id),
         ).fetchall()
     return [_message_from_row(row) for row in rows]
+
+
+_TASK_COLUMNS = (
+    "SELECT id, team_id, title, body, assignee_member_id, external_ref,"
+    " external_url, created_at, closed_at FROM tasks"
+)
+
+
+def _task_from_row(row: sqlite3.Row) -> TaskInfo:
+    def optional_int(key: str) -> int | None:
+        return None if row[key] is None else int(row[key])
+
+    def optional_str(key: str) -> str | None:
+        return None if row[key] is None else str(row[key])
+
+    return TaskInfo(
+        id=int(row["id"]),
+        team_id=int(row["team_id"]),
+        title=str(row["title"]),
+        body=str(row["body"]),
+        assignee_member_id=optional_int("assignee_member_id"),
+        external_ref=optional_str("external_ref"),
+        external_url=optional_str("external_url"),
+        created_at=int(row["created_at"]),
+        closed_at=optional_int("closed_at"),
+    )
+
+
+def add_task(
+    team_id: int,
+    title: str,
+    body: str,
+    external_ref: str | None,
+    external_url: str | None,
+    created_at: int,
+) -> int:
+    with _db() as conn:
+        with conn:
+            cur = conn.execute(
+                "INSERT INTO tasks (team_id, title, body, external_ref,"
+                " external_url, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (team_id, title, body, external_ref, external_url, created_at),
+            )
+    return int(cur.lastrowid or 0)
+
+
+def team_tasks(team_id: int) -> list[TaskInfo]:
+    """A team's tasks, open and closed, oldest first."""
+    if not _db_path(DATA_DIR).exists():
+        return []
+    with _db() as conn:
+        rows = conn.execute(
+            _TASK_COLUMNS + " WHERE team_id = ? ORDER BY id", (team_id,)
+        ).fetchall()
+    return [_task_from_row(row) for row in rows]
+
+
+def assigned_tasks(member_id: int) -> list[TaskInfo]:
+    """Open tasks assigned to `member_id`, oldest first."""
+    if not _db_path(DATA_DIR).exists():
+        return []
+    with _db() as conn:
+        rows = conn.execute(
+            _TASK_COLUMNS
+            + " WHERE assignee_member_id = ? AND closed_at IS NULL"
+            " ORDER BY id",
+            (member_id,),
+        ).fetchall()
+    return [_task_from_row(row) for row in rows]
+
+
+def close_task(task_id: int, closed_at: int) -> None:
+    with _db() as conn:
+        with conn:
+            conn.execute(
+                "UPDATE tasks SET closed_at = ? WHERE id = ?",
+                (closed_at, task_id),
+            )

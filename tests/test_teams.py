@@ -389,6 +389,10 @@ def test_team_tools_by_role(verp: Verp) -> None:
         "team_send",
         "team_ask",
         "team_history",
+        "task_add",
+        "task_list",
+        "task_close",
+        "task_get",
     ]
     _start(verp, "abc-1")
     assert (
@@ -396,7 +400,7 @@ def test_team_tools_by_role(verp: Verp) -> None:
         == 0
     )
     member = json.loads(verp("_pi", "team_state", "abc-1").stdout)
-    assert member["tools"] == []
+    assert member["tools"] == ["task_get"]
 
 
 def test_team_list(verp: Verp) -> None:
@@ -1057,3 +1061,98 @@ def test_team_peek(verp: Verp, tmp_path: Path) -> None:
     assert "only available to team leads" in peek("abc-1", "lead", "hi").stderr
     session_file.unlink()
     assert "no saved conversation yet" in peek(lead, "docs", "hi").stderr
+
+
+def test_tasks(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+
+    def pi(*args: str) -> subprocess.CompletedProcess[str]:
+        return verp("_pi", *args)
+
+    assert (
+        pi("task_list", "--", lead).stdout.strip()
+        == "Your team has no open tasks."
+    )
+    added = pi(
+        "task_add",
+        "--ref",
+        "ENG-1",
+        "--url",
+        "https://linear.app/x/ENG-1",
+        "--",
+        lead,
+        "Write the docs",
+        "## Goal\nDocs exist.",
+    )
+    assert added.returncode == 0, added.stderr
+    assert added.stdout.strip() == "Added task #1."
+    assert (
+        pi(
+            "task_add", "--", lead, "Build the API", "## Goal\nAn API."
+        ).returncode
+        == 0
+    )
+
+    lines = pi("task_list", "--", lead).stdout.splitlines()
+    assert lines == [
+        "#1  open  Write the docs  unassigned  ENG-1 https://linear.app/x/ENG-1",
+        "#2  open  Build the API  unassigned",
+    ]
+
+    # Assignment comes with task_assign; set it directly for now.
+    with _db(verp) as conn:
+        conn.execute("UPDATE tasks SET assignee_member_id = 2 WHERE id = 1")
+    assert (
+        "#1  open  Write the docs  → platform/docs"
+        in pi("task_list", "--", lead).stdout
+    )
+    got = pi("task_get", "--", "abc-1").stdout
+    assert got.startswith(
+        "#1 Write the docs (ENG-1 https://linear.app/x/ENG-1)\n\n## Goal"
+    )
+    assert (
+        pi("task_get", "--", lead).stdout.strip()
+        == "You have no assigned tasks."
+    )
+
+    assert pi("task_close", "--", lead, "1").stdout.strip() == (
+        "Closed task #1, Write the docs."
+    )
+    assert "already closed" in pi("task_close", "--", lead, "1").stderr
+    assert pi("task_list", "--", lead).stdout.splitlines() == [
+        "#2  open  Build the API  unassigned"
+    ]
+    assert "#1  closed" in pi("task_list", "--all", "--", lead).stdout
+    assert (
+        pi("task_get", "--", "abc-1").stdout.strip()
+        == "You have no assigned tasks."
+    )
+
+
+def test_task_errors(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    assert verp("team", "new", "infra").returncode == 0
+    with _db(verp) as conn:
+        infra_lead = str(
+            conn.execute(
+                "SELECT session_id FROM members WHERE team_id = 2"
+            ).fetchone()[0]
+        )
+    assert (
+        verp("_pi", "task_add", "--", infra_lead, "Infra", "body").returncode
+        == 0
+    )
+
+    def err(*args: str) -> str:
+        result = verp("_pi", *args)
+        assert result.returncode == 1
+        return result.stderr
+
+    assert "only available to team leads" in err(
+        "task_add", "--", "abc-1", "t", "b"
+    )
+    assert "title is empty" in err("task_add", "--", lead, " ", "b")
+    assert "body is empty" in err("task_add", "--", lead, "t", " ")
+    # Another team's task isn't yours to close.
+    assert "no task #1" in err("task_close", "--", lead, "1")
+    assert "only available to team members" in err("task_get", "--", "nobody")
