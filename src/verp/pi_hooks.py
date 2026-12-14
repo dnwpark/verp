@@ -376,6 +376,14 @@ def cmd_internal_pi_team_retire(session_id: str, member: str) -> int:
     return _task_command(lambda: team_retire(session_id, member))
 
 
+def cmd_internal_pi_team_compact(
+    session_id: str, member: str, focus: str | None
+) -> int:
+    from verp.runner import team_compact
+
+    return _task_command(lambda: team_compact(session_id, member, focus))
+
+
 def cmd_internal_pi_take_reply(session_id: str, message_id: int) -> int:
     from verp.teams import take_ask_reply
 
@@ -433,6 +441,7 @@ __all__ = [
     "cmd_internal_pi_team_list",
     "cmd_internal_pi_team_send",
     "cmd_internal_pi_take_reply",
+    "cmd_internal_pi_team_compact",
     "cmd_internal_pi_team_retire",
     "cmd_internal_pi_team_create_subteam",
     "cmd_internal_pi_team_spawn",

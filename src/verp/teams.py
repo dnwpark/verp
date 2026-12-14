@@ -316,6 +316,7 @@ def team_tools(member: MemberInfo) -> list[str]:
             "team_spawn",
             "team_create_subteam",
             "team_retire",
+            "team_compact",
         ]
     return ["task_get"]
 
@@ -353,6 +354,32 @@ def nudge(session_id: str) -> None:
             s.sendall(b"check\n")
     except OSError:
         pass
+
+
+def ask_agent(
+    agent: AgentInfo, request: dict[str, str], timeout: float
+) -> dict[str, object]:
+    """Send `request` to the pi process running `agent` and wait for its
+    answer. Raises ValueError if it can't be reached or doesn't answer."""
+    if agent.verp_pid is None:
+        raise ValueError("the agent has no verp process recorded")
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect(str(agent_socket_path(agent.verp_pid)))
+            s.sendall((json.dumps(request) + "\n").encode())
+            data = b""
+            while chunk := s.recv(4096):
+                data += chunk
+    except OSError as e:
+        raise ValueError(f"couldn't reach the agent: {e}")
+    try:
+        answer = json.loads(data)
+    except ValueError:
+        raise ValueError("the agent didn't answer")
+    if not isinstance(answer, dict):
+        raise ValueError("the agent didn't answer")
+    return answer
 
 
 def find_member(address: str) -> tuple[TeamInfo, MemberInfo] | None:
