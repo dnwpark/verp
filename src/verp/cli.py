@@ -55,6 +55,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_create_subteam,
     cmd_internal_pi_team_spawn,
     cmd_internal_pi_team_resume,
     cmd_internal_pi_team_stop,
@@ -325,6 +326,11 @@ def main() -> None:
     p_pi_team_spawn.add_argument("--repo", action="append", default=[])
     p_pi_team_spawn.add_argument("--task", type=int)
     p_pi_team_spawn.add_argument("--brief")
+    p_pi_team_create_subteam = pi_sub.add_parser("team_create_subteam")
+    p_pi_team_create_subteam.add_argument("session_id")
+    p_pi_team_create_subteam.add_argument("name")
+    p_pi_team_create_subteam.add_argument("brief")
+    p_pi_team_create_subteam.add_argument("--repo", action="append", default=[])
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -538,6 +544,12 @@ def main() -> None:
             sys.exit(
                 cmd_internal_pi_team_spawn(
                     args.session_id, args.name, args.repo, args.task, args.brief
+                )
+            )
+        elif args.pi_command == "team_create_subteam":
+            sys.exit(
+                cmd_internal_pi_team_create_subteam(
+                    args.session_id, args.name, args.repo, args.brief
                 )
             )
         elif args.pi_command == "take_reply":
