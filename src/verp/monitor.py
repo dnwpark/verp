@@ -47,6 +47,7 @@ from verp.db import (
     toggle_agent_pin,
 )
 from verp.focus import focus_by_tty, pid_to_tty
+from verp.runner import start_in_tmux
 from verp.teams import history_text, join_team, team_paths
 
 _LOCK_FILE = DATA_DIR / "monitor.pid"
@@ -489,7 +490,7 @@ class AgentMonitor:
         if self._view == "teams":
             archived = "hide" if self._show_archived else "show"
             tasks = "hide" if self._show_tasks else "show"
-            keys = f"  Tab agents   ↑↓ navigate   Enter focus   i history   T {tasks} tasks   A {archived} archived   q quit"
+            keys = f"  Tab agents   ↑↓ navigate   Enter focus   r resume   i history   T {tasks} tasks   A {archived} archived   q quit"
         else:
             keys = "  Tab teams   ↑↓ navigate   Enter focus   a attach   p pause/unpause   P pin/unpin   Del clear   q quit"
         return [("class:status-bar", keys)]
@@ -546,6 +547,10 @@ class AgentMonitor:
             if self._view == "teams":
                 self._show_archived = not self._show_archived
                 self._selected = None
+
+        @kb.add("r", filter=browsing)
+        def _resume(event: KeyPressEvent) -> None:
+            self._resume_selected()
 
         @kb.add("i", filter=browsing)
         def _history(event: KeyPressEvent) -> None:
@@ -665,6 +670,26 @@ class AgentMonitor:
             return
         agent = self._agents[self._selected]
         toggle_agent_pin(agent.session_id)
+
+    def _resume_selected(self) -> None:
+        """Start the selected member in its team's tmux session."""
+        if self._view != "teams":
+            return
+        selectable = self._selectable()
+        if self._selected is None or self._selected >= len(selectable):
+            return
+        selected = selectable[self._selected]
+        if not isinstance(selected, MemberRow):
+            return
+        if selected.member.archived_at is not None:
+            self._show("archived members can't be resumed")
+            return
+        try:
+            window = start_in_tmux(selected.member)
+        except ValueError as e:
+            self._show(str(e))
+            return
+        self._show(f"started {selected.member.name}: tmux attach -t {window}")
 
     def _show_history(self) -> None:
         """Show the selected member's messages in $PAGER."""

@@ -317,6 +317,20 @@ def cmd_internal_pi_lead_context(session_id: str) -> int:
     return 0
 
 
+def cmd_internal_pi_team_resume(
+    session_id: str, member: str, message: str | None
+) -> int:
+    from verp.runner import team_resume
+
+    return _task_command(lambda: team_resume(session_id, member, message))
+
+
+def cmd_internal_pi_team_stop(session_id: str, member: str) -> int:
+    from verp.runner import team_stop
+
+    return _task_command(lambda: team_stop(session_id, member))
+
+
 def cmd_internal_pi_take_reply(session_id: str, message_id: int) -> int:
     from verp.teams import take_ask_reply
 
@@ -374,6 +388,8 @@ __all__ = [
     "cmd_internal_pi_team_list",
     "cmd_internal_pi_team_send",
     "cmd_internal_pi_take_reply",
+    "cmd_internal_pi_team_resume",
+    "cmd_internal_pi_team_stop",
     "cmd_internal_pi_team_notes_get",
     "cmd_internal_pi_team_notes_set",
     "cmd_internal_pi_lead_context",

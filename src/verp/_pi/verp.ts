@@ -157,6 +157,8 @@ export default function (pi: ExtensionAPI) {
     "task_get",
     "team_notes_get",
     "team_notes_set",
+    "team_resume",
+    "team_stop",
   ];
 
   function applyTeamTools() {
@@ -878,6 +880,58 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({}),
     async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
       return taskCommand("task_get", [], [], sessionId(ctx), signal);
+    },
+  });
+
+  pi.registerTool({
+    name: "team_resume",
+    label: "Team resume",
+    description:
+      "Start one of your stopped members or subteam leads, in a window of the team's tmux session, with its conversation as it was. Optionally give it a message, sent once it's running, like team_send.",
+    promptSnippet: "Start a stopped team member",
+    promptGuidelines: [
+      "Before resuming a member, check with team_status or team_peek whether it's needed. Both work on stopped members.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+      message: Type.Optional(
+        Type.String({ description: "A message to send once it's running" }),
+      ),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const flags = params.message ? ["--message", params.message] : [];
+      const result = await pi.exec(
+        "verp",
+        ["_pi", "team_resume", ...flags, "--", sessionId(ctx), params.member],
+        { signal, timeout: 60_000 },
+      );
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_resume failed");
+      }
+      return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
+    },
+  });
+
+  pi.registerTool({
+    name: "team_stop",
+    label: "Team stop",
+    description:
+      "Stop one of your members or subteam leads. Its conversation is kept, so team_resume can start it again. Any run is interrupted.",
+    promptSnippet: "Stop a team member",
+    promptGuidelines: [
+      "Only use team_stop on a member that's stuck, eg. a run that never ends, or when the user asks. Check with team_peek first.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      return taskCommand("team_stop", [], [params.member], sessionId(ctx), signal);
     },
   });
 

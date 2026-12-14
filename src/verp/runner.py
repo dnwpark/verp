@@ -1,0 +1,156 @@
+"""Running members in tmux: one session per top-level team (`verp-<team>`),
+one window per member."""
+
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from verp.db import AgentInfo, MemberInfo, TeamInfo, all_members, all_teams
+from verp.teams import (
+    _addresses,
+    _find_reachable,
+    _session_lead,
+    running_agent,
+    send_message,
+    team_paths,
+)
+
+_START_TIMEOUT = 20.0
+
+
+def _top_team(team_id: int, teams: list[TeamInfo]) -> TeamInfo:
+    by_id = {t.id: t for t in teams}
+    team = by_id[team_id]
+    while team.parent_team_id is not None:
+        team = by_id[team.parent_team_id]
+    return team
+
+
+def _verp_command() -> list[str]:
+    """How to run this same verp from a new tmux window."""
+    script = Path(sys.argv[0])
+    if script.is_file():
+        return [str(script.resolve())]
+    return [sys.executable, "-c", "from verp.cli import main; main()"]
+
+
+def _tmux(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["tmux", *args], capture_output=True, text=True)
+
+
+def start_in_tmux(member: MemberInfo) -> str:
+    """Start `member` in a window of its top-level team's tmux session.
+    Returns the window as a tmux target, eg. `verp-platform:2`.
+
+    Raises ValueError if it can't be started.
+    """
+    if shutil.which("tmux") is None:
+        raise ValueError("tmux isn't installed")
+    address = _addresses()[member.id]
+    if running_agent(member) is not None:
+        raise ValueError(f"{address} is already running")
+    if not Path(member.cwd).is_dir():
+        raise ValueError(
+            f"{address} works in {member.cwd}, which no longer exists"
+        )
+
+    teams = all_teams()
+    top = _top_team(member.team_id, teams)
+    session = f"verp-{top.name}"
+    window = address.removeprefix(f"{team_paths(teams)[top.id]}/")
+    # A tmux window gets the tmux server's environment, not this process's.
+    env = []
+    for key in ("PATH", "VERP_DATA_DIR"):
+        if key in os.environ:
+            env += ["-e", f"{key}={os.environ[key]}"]
+    command = [*_verp_command(), "member", "resume", address]
+    where = [
+        "-c",
+        member.cwd,
+        "-n",
+        window,
+        "-P",
+        "-F",
+        "#{session_name}:#{window_index}",
+    ]
+    if _tmux("has-session", "-t", f"={session}").returncode == 0:
+        result = _tmux(
+            "new-window", "-d", "-t", f"={session}:", *where, *env, *command
+        )
+    else:
+        result = _tmux(
+            "new-session", "-d", "-s", session, *where, *env, *command
+        )
+    if result.returncode != 0:
+        raise ValueError(
+            f"couldn't start {address} in tmux: {result.stderr.strip()}"
+        )
+    return result.stdout.strip()
+
+
+def wait_until_running(
+    member: MemberInfo, timeout: float = _START_TIMEOUT
+) -> AgentInfo | None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        agent = running_agent(member)
+        if agent is not None:
+            return agent
+        time.sleep(0.5)
+    return None
+
+
+def team_resume(session_id: str, member: str, message: str | None) -> str:
+    """Start a stopped member in tmux, for the `team_resume` tool. With
+    `message`, send it once the member is running."""
+    lead = _session_lead(session_id, "team_resume")
+    target = _find_reachable(lead, member, all_members())
+    address = _addresses()[target.id]
+    window = start_in_tmux(target)
+    started = f"Started {address} in tmux ({window})."
+    if not message or not message.strip():
+        return started
+    if wait_until_running(target) is None:
+        return (
+            f"{started} It hadn't registered after {_START_TIMEOUT:.0f}"
+            " seconds, so your message wasn't sent. Send it once team_list"
+            " shows it running."
+        )
+    send_message(session_id, address, message)
+    return f"{started} Sent your message. Its reply will arrive as a message."
+
+
+def stop_member(member: MemberInfo) -> bool:
+    """Ask the pi process running `member` to shut down. Returns False if
+    it isn't running."""
+    agent = running_agent(member)
+    if agent is None or agent.verp_pid is None:
+        return False
+    children = subprocess.run(
+        ["pgrep", "-P", str(agent.verp_pid)], capture_output=True, text=True
+    ).stdout.split()
+    # pi aborts any run and shuts down cleanly on SIGTERM. If it isn't
+    # there, stop the verp wrapper instead.
+    targets = [int(pid) for pid in children] or [agent.verp_pid]
+    for pid in targets:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    return True
+
+
+def team_stop(session_id: str, member: str) -> str:
+    lead = _session_lead(session_id, "team_stop")
+    target = _find_reachable(lead, member, all_members())
+    address = _addresses()[target.id]
+    if not stop_member(target):
+        raise ValueError(f"{address} isn't running")
+    return (
+        f"Stopped {address}. If it was working on your message, its reply"
+        " says it was interrupted."
+    )
