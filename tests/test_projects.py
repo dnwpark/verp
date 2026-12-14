@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -126,3 +127,45 @@ def test_pi_repos(verp: Verp) -> None:
     import json
 
     assert json.loads(verp("_pi", "repos").stdout) == ["origin"]
+
+
+def test_pull_in_worktree_fetches_once(verp: Verp) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("new", "hello", "origin").returncode == 0
+    result = verp("pull", cwd=work / "hello" / "origin")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0] == "pulling origin..."
+    # Worktrees share the central repo's remote refs, so there's no second
+    # fetch in the worktree.
+    assert "fetching" not in result.stdout
+
+
+def test_pull_skips_fetch_done_while_waiting(verp: Verp) -> None:
+    import fcntl
+    import subprocess
+    import sys
+    import time
+
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("new", "hello", "origin").returncode == 0
+    repo = work.parent / "data" / "repos" / "origin"
+    # Hold the repo lock while a pull starts, as another verp would, and
+    # record a fetch before letting it go.
+    with open(repo / ".git" / "verp.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        env = {**os.environ, "VERP_DATA_DIR": str(work.parent / "data")}
+        pull = subprocess.Popen(
+            [sys.executable, "-c", "from verp.cli import main; main()", "pull"],
+            cwd=work / "hello" / "origin",
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        time.sleep(1.5)
+        (repo / ".git" / "verp-fetched").touch()
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    out, errors = pull.communicate(timeout=30)
+    assert pull.returncode == 0, errors
+    assert "waiting for another verp command" in errors
+    assert "fetched by another verp command just now" in out
