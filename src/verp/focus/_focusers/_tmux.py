@@ -1,4 +1,3 @@
-# NOTE: untested
 import shutil
 import subprocess
 
@@ -23,10 +22,13 @@ class TmuxFocuser:
         for line in result.stdout.splitlines():
             parts = line.split(None, 1)
             if len(parts) == 2 and parts[0] == tty:
-                subprocess.run(
-                    ["tmux", "select-pane", "-t", parts[1]],
-                    check=False,
-                )
+                # select-pane alone doesn't switch the session to the pane's
+                # window.
+                for command in ("select-window", "select-pane"):
+                    subprocess.run(
+                        ["tmux", command, "-t", parts[1]],
+                        check=False,
+                    )
                 return True
 
         return False
