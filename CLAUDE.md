@@ -52,7 +52,7 @@ When adding or removing anything stored in `DATA_DIR`, update the Data section i
 - `src/verp/monitor.py` — interactive agent monitor TUI (prompt_toolkit)
 - `src/verp/paths.py` — all path constants (`DATA_DIR`, `PI_DIR`) and `agent_socket_path`
 - `src/verp/project.py` — per-project migration logic
-- `src/verp/runner.py` — running members in tmux (`start_in_tmux`), `team_resume`, `team_stop`, and focusing agents that may be in tmux (`focus_agent`)
+- `src/verp/runner.py` — running members in tmux (`start_in_tmux`), `team_resume`, `team_stop`, `team_spawn`, and focusing agents that may be in tmux (`focus_agent`)
 - `src/verp/status.py` — rich-formatted git status display
 - `src/verp/pi_terminal.py` — subprocess launcher and `cmd_pi`
 - `src/verp/teams.py` — `verp team` commands (`cmd_team_*`) and team path helpers
@@ -122,6 +122,8 @@ Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one
 - **Tasks in the monitor:** member rows in the Teams view end with the member's open tasks (external ref, or `#<id>`). `T` toggles each team's open tasks as grey rows under its members (`TaskRow`, from `open_tasks()`); they aren't selectable. The columns after the status are padded so tasks line up even for stopped members.
 - **tmux runner** (`runner.py`): members started by verp run on verp's own tmux server (`tmux -L verp`, `TMUX_SERVER`), apart from the user's sessions, in one tmux session per top-level team, `verp-<team>`, one window per member named by its address within the team. Each window runs `verp member resume <address>` with the absolute path of the running `verp` (or `python -c` when there's no script, as in tests) and passes `PATH` and `VERP_DATA_DIR` with `-e`, since windows get the tmux server's environment. Leads have `team_resume(member, message?)`, which waits up to 20s for the agent to register before sending the message (sending earlier would be resolved as `stopped`), and `team_stop(member)`, which sends SIGTERM to the member's pi process (the wrapper's child), so any run is interrupted and pi shuts down cleanly. `r` in the monitor's Teams view starts the selected member in tmux and shows the attach command (`attach_command`, `tmux -L verp attach -t <window>`). `verp team resume <team>` resumes the lead in the current terminal.
 - **Focusing** (`focus_agent`, used by `Enter` in the monitor and `verp agent focus`): an agent in verp's tmux has a pane TTY that no terminal focuser knows. If the agent's TTY matches a pane in `tmux -L verp list-panes -a`, verp selects that window and focuses the most recently active terminal attached to the session (`list-clients`, by `client_activity`) with `focus_by_tty`. If none is attached, it returns the attach command for the monitor or CLI to show. Other agents go straight to `focus_by_tty`.
+- **`team_spawn(name, repos, task | brief)`** (leads): the extension first asks the user with `ctx.ui.confirm` (name, project, repos, brief); on decline it asks for an optional reason and returns it to the lead. Then `verp _pi team_spawn` (`team_spawn` in `runner.py`) checks the name, the task and that the repos are cloned before creating anything, creates the project `<team path>/<name>` from the team's root (`resolve_new_project`, `new_project` with its output captured), adds the member with a fresh session ID, starts it in tmux, waits for it to register, and then runs `task_assign` or sends the brief.
+- **Dialog status:** pi's `ui_prompt_start` / `ui_prompt_end` call `hook_ui_prompt` (`start`, or `end` / `end-idle` depending on `ctx.isIdle()`), so the agent shows `waiting_confirmation` while any extension dialog waits for the user.
 - Extension calls pass message bodies as arguments after `--`, so bodies starting with `-` aren't parsed as options.
 - `hook_session_start` runs on every session start and registers the agent as `waiting_prompt` if it has no row yet, so an idle member shows as running.
 - When a process replaces its session (`/new`, `/resume`, fork), `hook_session_start` moves the member on the previous session ID to the new one (`move_member_session`). The extension reads the previous ID from `previousSessionFile` (`<timestamp>_<id>.jsonl`).
@@ -135,6 +137,7 @@ Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one
 - `working` — actively using a tool
 - `waiting_prompt` — waiting for user input
 - `compacting` — the agent is compacting its conversation
+- `waiting_confirmation` — an extension dialog is waiting for the user, eg. `team_spawn`'s confirmation (pi's `ui_prompt_start` / `ui_prompt_end`)
 - `paused` — manually set via the monitor (`p`) to de-emphasize idle agents
 
 Agents can be **pinned** via the monitor (`P`) to sort them to the top. Pinned agents are visually distinguished by bold text on their session ID, directory, and status. Pinning does not affect agent status or `updated_at`.

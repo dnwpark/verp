@@ -398,6 +398,7 @@ def test_team_tools_by_role(verp: Verp) -> None:
         "team_notes_set",
         "team_resume",
         "team_stop",
+        "team_spawn",
     ]
     _start(verp, "abc-1")
     assert (
@@ -1441,3 +1442,119 @@ def test_verp_team_resume_runs_the_lead(verp: Verp) -> None:
     result = verp("team", "resume", "platform")
     assert result.returncode == 1
     assert "'platform/lead' works in /nonexistent" in result.stderr
+
+
+def _spawning_tmux(tmp_path: Path, data_dir: Path) -> dict[str, str]:
+    """A tmux that, on starting a window, registers the member it runs
+    (`... member resume <address>`) as a running agent."""
+    import sys
+
+    bin_dir = tmp_path / "spawnbin"
+    bin_dir.mkdir()
+    tmux = bin_dir / "tmux"
+    tmux.write_text(
+        f"#!{sys.executable}\n"
+        "import sqlite3, subprocess, sys\n"
+        "args = sys.argv[1:]\n"
+        "if args[2] == 'has-session':\n"
+        "    sys.exit(1)\n"
+        "address = args[-1]\n"
+        "team, name = address.rsplit('/', 1)\n"
+        f"conn = sqlite3.connect({str(data_dir / 'verp.db')!r})\n"
+        "session = conn.execute(\n"
+        "    'SELECT m.session_id FROM members m JOIN teams t ON t.id = m.team_id'\n"
+        "    ' WHERE t.name = ? AND m.name = ? AND m.archived_at IS NULL',\n"
+        "    (team, name)).fetchone()[0]\n"
+        "subprocess.run([sys.executable, '-c', 'from verp.cli import main; main()',\n"
+        "    '_pi', 'hook_session_start', session, '/w/x', '', 'startup', '0'])\n"
+        "print('verp-platform:1')\n"
+    )
+    tmux.chmod(0o755)
+    return {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
+
+
+def test_team_spawn(verp: Verp, tmp_path: Path) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    env = _spawning_tmux(tmp_path, work.parent / "data")
+
+    result = verp(
+        "_pi",
+        "team_spawn",
+        "--repo",
+        "origin",
+        "--brief",
+        "Write the docs.",
+        "--",
+        lead,
+        "docs",
+        extra_env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith(
+        "Created platform/docs in project platform/docs"
+    )
+    assert result.stdout.strip().endswith("Sent it the brief.")
+    assert (work / "platform" / "docs" / "origin").is_dir()
+    with _db(verp) as conn:
+        docs = conn.execute(
+            "SELECT * FROM members WHERE name = 'docs'"
+        ).fetchone()
+    assert docs["cwd"] == str((work / "platform" / "docs").resolve())
+    assert _inbox(verp, docs["session_id"])[0]["body"] == "Write the docs."
+
+    # With a task, the task is assigned.
+    assert (
+        verp(
+            "_pi", "task_add", "--", lead, "Build the API", "## Goal\nAPI"
+        ).returncode
+        == 0
+    )
+    result = verp(
+        "_pi", "team_spawn", "--task", "1", "--", lead, "api", extra_env=env
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Assigned task #1 to platform/api" in result.stdout
+    assert "→ platform/api" in verp("_pi", "task_list", "--", lead).stdout
+
+
+def test_team_spawn_errors(verp: Verp, tmp_path: Path) -> None:
+    lead = _team_with_docs(verp)
+
+    def spawn(*args: str) -> str:
+        result = verp("_pi", "team_spawn", *args)
+        assert result.returncode == 1
+        return result.stderr
+
+    assert "only available to team leads" in spawn(
+        "--brief", "x", "--", "abc-1", "x"
+    )
+    assert "either a task or a brief" in spawn("--", lead, "new")
+    assert "either a task or a brief" in spawn(
+        "--task", "1", "--brief", "x", "--", lead, "new"
+    )
+    assert "already exists" in spawn("--brief", "x", "--", lead, "docs")
+    assert "invalid member name" in spawn("--brief", "x", "--", lead, "_x")
+    assert "no open task #9" in spawn("--task", "9", "--", lead, "new")
+    assert "repos not cloned: nope" in spawn(
+        "--repo", "nope", "--brief", "x", "--", lead, "new"
+    )
+    with _db(verp) as conn:
+        assert conn.execute("SELECT count(*) FROM members").fetchone()[0] == 2
+
+
+def test_ui_prompt_status(verp: Verp) -> None:
+    _start(verp, "abc-1")
+
+    def status() -> str:
+        with _db(verp) as conn:
+            return str(conn.execute("SELECT status FROM agents").fetchone()[0])
+
+    verp("_pi", "hook_ui_prompt", "abc-1", "/w/x", "start", "1")
+    assert status() == "waiting_confirmation"
+    verp("_pi", "hook_ui_prompt", "abc-1", "/w/x", "end", "2")
+    assert status() == "working"
+    verp("_pi", "hook_ui_prompt", "abc-1", "/w/x", "start", "3")
+    verp("_pi", "hook_ui_prompt", "abc-1", "/w/x", "end-idle", "4")
+    assert status() == "waiting_prompt"

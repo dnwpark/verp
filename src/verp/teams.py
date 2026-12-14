@@ -233,6 +233,7 @@ def team_tools(member: MemberInfo) -> list[str]:
             "team_notes_set",
             "team_resume",
             "team_stop",
+            "team_spawn",
         ]
     return ["task_get"]
 

@@ -16,6 +16,7 @@ class AgentStatus(StrEnum):
     WORKING = "working"
     WAITING_PROMPT = "waiting_prompt"
     COMPACTING = "compacting"
+    WAITING_CONFIRMATION = "waiting_confirmation"
     PAUSED = "paused"
 
 

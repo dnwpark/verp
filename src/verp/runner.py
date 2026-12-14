@@ -14,6 +14,7 @@ from verp.db import AgentInfo, MemberInfo, TeamInfo, all_members, all_teams
 from verp.teams import (
     _addresses,
     _find_reachable,
+    _new_member_error,
     _session_lead,
     running_agent,
     send_message,
@@ -228,3 +229,84 @@ def focus_agent(agent: AgentInfo) -> str | None:
     if focus_by_tty(client):
         return None
     return f"couldn't focus the terminal attached to {window}"
+
+
+def team_spawn(
+    session_id: str,
+    name: str,
+    repos: list[str],
+    task_id: int | None,
+    brief: str | None,
+) -> str:
+    """Create the project `<team>/<name>` and a member working in it, start
+    it in tmux, and give it a task or a brief. Everything is checked before
+    anything is created."""
+    import contextlib
+    import io
+    import uuid
+
+    from verp.commands import new_project, resolve_new_project
+    from verp.db import MemberRole, add_member, team_tasks
+    from verp.git import REPO_DIR
+    from verp.tasks import task_assign
+    from verp.time import now_ms
+
+    lead = _session_lead(session_id, "team_spawn")
+    teams = all_teams()
+    team = next(t for t in teams if t.id == lead.team_id)
+    path = team_paths(teams)[team.id]
+    problem = _new_member_error(path, name)
+    if isinstance(problem, str):
+        raise ValueError(problem)
+    if (task_id is None) == (not brief or not brief.strip()):
+        raise ValueError("give either a task or a brief")
+    if task_id is not None:
+        task = next((t for t in team_tasks(team.id) if t.id == task_id), None)
+        if task is None or task.closed_at is not None:
+            raise ValueError(f"your team has no open task #{task_id}")
+    missing = [r for r in repos if not (REPO_DIR / r).is_dir()]
+    if missing:
+        raise ValueError(
+            f"repos not cloned: {', '.join(missing)}. Ask the user to clone them."
+        )
+
+    resolved = resolve_new_project(f"{path}/{name}", Path(team.root_dir))
+    if isinstance(resolved, str):
+        raise ValueError(resolved)
+    project_name, project_dir = resolved
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+        rc = new_project(project_name, project_dir, repos)
+    if rc != 0:
+        raise ValueError(
+            f"couldn't create the project: {output.getvalue().strip()}"
+        )
+
+    add_member(
+        team_id=team.id,
+        name=name,
+        role=MemberRole.MEMBER,
+        session_id=str(uuid.uuid4()),
+        cwd=str(project_dir),
+        created_at=now_ms(),
+    )
+    member = next(
+        m for m in all_members() if m.team_id == team.id and m.name == name
+    )
+    address = f"{path}/{name}"
+    window = start_in_tmux(member)
+    created = (
+        f"Created {address} in project {project_name} ({project_dir}) and"
+        f" started it in tmux. The user can watch it with"
+        f" `{attach_command(window)}`."
+    )
+    if wait_until_running(member) is None:
+        return (
+            f"{created} It hadn't registered after {_START_TIMEOUT:.0f}"
+            " seconds, so it has no work yet. Give it its task or brief once"
+            " team_list shows it running."
+        )
+    if task_id is not None:
+        return f"{created} {task_assign(session_id, task_id, name)}"
+    send_message(session_id, name, brief or "")
+    return f"{created} Sent it the brief."

@@ -105,6 +105,7 @@ _STATUS_STYLE = {
     AgentStatus.WORKING: "fg:ansigreen",
     AgentStatus.COMPACTING: "fg:ansigreen",
     AgentStatus.WAITING_PROMPT: "fg:ansiyellow",
+    AgentStatus.WAITING_CONFIRMATION: "fg:ansired",
     AgentStatus.PAUSED: "fg:grey",
 }
 
