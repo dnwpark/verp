@@ -1309,3 +1309,38 @@ def open_tasks() -> list[TaskInfo]:
             _TASK_COLUMNS + " WHERE closed_at IS NULL ORDER BY id"
         ).fetchall()
     return [_task_from_row(row) for row in rows]
+
+
+def delete_team_records(team_ids: list[int]) -> None:
+    """Delete these teams with their members, tasks and messages."""
+    marks = ",".join("?" * len(team_ids))
+    with _db() as conn:
+        with conn:
+            members = [
+                int(r[0])
+                for r in conn.execute(
+                    f"SELECT id FROM members WHERE team_id IN ({marks})",
+                    team_ids,
+                ).fetchall()
+            ]
+            member_marks = ",".join("?" * len(members))
+            if members:
+                conn.execute(
+                    f"DELETE FROM messages WHERE from_member_id IN ({member_marks})"
+                    f" OR to_member_id IN ({member_marks})",
+                    members + members,
+                )
+                # Tasks of other teams, eg. the parent team's, can be assigned
+                # to a deleted subteam's lead.
+                conn.execute(
+                    "UPDATE tasks SET assignee_member_id = NULL"
+                    f" WHERE assignee_member_id IN ({member_marks})",
+                    members,
+                )
+            conn.execute(
+                f"DELETE FROM tasks WHERE team_id IN ({marks})", team_ids
+            )
+            conn.execute(
+                f"DELETE FROM members WHERE team_id IN ({marks})", team_ids
+            )
+            conn.execute(f"DELETE FROM teams WHERE id IN ({marks})", team_ids)

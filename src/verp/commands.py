@@ -416,6 +416,12 @@ def cmd_delete() -> int:
     if project_info is None:
         err("not inside a verp project")
         return 1
+    return delete_project_interactively(project_info)
+
+
+def delete_project_interactively(project_info: ProjectInfo) -> int:
+    """Show what would be lost, ask, and delete the project's worktrees,
+    branches and directory."""
     name = project_info.name
     project_dir = Path(project_info.path)
     branch = project_info.branch
