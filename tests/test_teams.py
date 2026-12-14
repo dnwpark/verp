@@ -394,6 +394,8 @@ def test_team_tools_by_role(verp: Verp) -> None:
         "task_close",
         "task_assign",
         "task_get",
+        "team_notes_get",
+        "team_notes_set",
     ]
     _start(verp, "abc-1")
     assert (
@@ -408,7 +410,9 @@ def test_team_list(verp: Verp) -> None:
     assert verp("team", "new", "platform").returncode == 0
     lead = _lead_session(verp)
     assert verp("_pi", "team_list", lead).stdout.strip() == (
-        "platform has no members yet."
+        "No members yet. The user adds them, eg. with"
+        " `/team join platform/<name>` in a pi session, so ask the user when"
+        " you need one."
     )
 
     _start(verp, "abc-1")
@@ -1218,3 +1222,69 @@ def test_task_assign(verp: Verp) -> None:
     assert verp("_pi", "task_close", "--", lead, "2").returncode == 0
     closed = verp("_pi", "task_assign", "--", lead, "2", "api")
     assert closed.returncode == 1 and "is closed" in closed.stderr
+
+
+def test_team_notes_and_lead_context(verp: Verp) -> None:
+    assert (
+        verp("team", "new", "platform", "--brief", "Ship teams.").returncode
+        == 0
+    )
+    lead = _lead_session(verp)
+    _start(verp, "abc-1")
+    assert (
+        verp("team", "attach", "platform", "abc", "--name", "docs").returncode
+        == 0
+    )
+
+    def pi(*args: str) -> str:
+        result = verp("_pi", *args)
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    assert (
+        pi("team_notes_get", "--", lead).strip()
+        == "Your team has no notes yet."
+    )
+    first = json.loads(pi("lead_context", lead))
+    text = first["text"]
+    assert text.startswith("Context for your team `platform`")
+    assert "## Brief\n\nShip teams." in text
+    assert "No notes yet." in text
+    assert "## Open tasks\n\nNone." in text
+    assert "platform/docs  waiting_prompt" in text
+
+    # Members' live state doesn't change the digest.
+    verp("_pi", "hook_session_end", "abc-1", "0")
+    again = json.loads(pi("lead_context", lead))
+    assert "platform/docs  stopped" in again["text"]
+    assert again["digest"] == first["digest"]
+
+    assert pi("team_notes_set", "--", lead, "- Docs first\n").strip() == (
+        "Saved the team notes."
+    )
+    assert pi("team_notes_get", "--", lead).strip() == "- Docs first"
+    assert pi("task_add", "--", lead, "Write docs", "body").startswith("Added")
+    after = json.loads(pi("lead_context", lead))
+    assert "## Notes\n\n- Docs first" in after["text"]
+    assert "#1  open  Write docs  unassigned" in after["text"]
+    assert after["digest"] != first["digest"]
+
+    too_long = verp("_pi", "team_notes_set", "--", lead, "x" * 6001)
+    assert too_long.returncode == 1
+    assert "over the limit of 6000" in too_long.stderr
+    assert pi("team_notes_get", "--", lead).strip() == "- Docs first"
+
+    assert json.loads(pi("lead_context", "abc-1")) is None
+
+    # A team created without a brief has no Brief section.
+    assert verp("team", "new", "infra").returncode == 0
+    with _db(verp) as conn:
+        infra_lead = str(
+            conn.execute(
+                "SELECT session_id FROM members WHERE team_id = 2"
+            ).fetchone()[0]
+        )
+    infra = json.loads(pi("lead_context", infra_lead))["text"]
+    assert "## Brief" not in infra and "## Notes" in infra
+    result = verp("_pi", "team_notes_set", "--", "abc-1", "x")
+    assert "only available to team leads" in result.stderr

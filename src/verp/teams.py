@@ -82,7 +82,9 @@ def team_name_error(name: str) -> str | None:
     return project_name_error(name)
 
 
-def cmd_team_new(name: str, repos: list[str], root: str | None) -> int:
+def cmd_team_new(
+    name: str, repos: list[str], root: str | None, brief: str = ""
+) -> int:
     problem = team_name_error(name)
     if problem is not None:
         err(f"invalid team name '{name}': {problem}")
@@ -122,6 +124,7 @@ def cmd_team_new(name: str, repos: list[str], root: str | None) -> int:
         lead_session_id=str(uuid.uuid4()),
         lead_cwd=str(project_dir),
         created_at=now_ms(),
+        brief=brief.strip(),
     )
     print(f"created team '{name}' with lead {name}/{LEAD_NAME}")
     return 0
@@ -226,6 +229,8 @@ def team_tools(member: MemberInfo) -> list[str]:
             "task_close",
             "task_assign",
             "task_get",
+            "team_notes_get",
+            "team_notes_set",
         ]
     return ["task_get"]
 
@@ -612,7 +617,11 @@ def team_list(session_id: str) -> str:
         key=lambda m: (m.team_id != lead.team_id, paths[m.team_id], m.name),
     )
     if not listed:
-        return f"{paths[lead.team_id]} has no members yet."
+        return (
+            "No members yet. The user adds them, eg. with"
+            f" `/team join {paths[lead.team_id]}/<name>` in a pi session, so"
+            " ask the user when you need one."
+        )
     rows = []
     for member in listed:
         agent = running_agent(member)

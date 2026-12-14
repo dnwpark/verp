@@ -155,6 +155,8 @@ export default function (pi: ExtensionAPI) {
     "task_close",
     "task_assign",
     "task_get",
+    "team_notes_get",
+    "team_notes_set",
   ];
 
   function applyTeamTools() {
@@ -300,7 +302,54 @@ export default function (pi: ExtensionAPI) {
     return box;
   });
 
-  function listen(ctx: ExtensionContext) {
+  // When a lead's session starts, it gets the team's brief, notes, open
+  // tasks and members, so it can rebuild its picture after a restart or a
+  // new session. The digest of what was last added is kept in the message,
+  // so an unchanged context isn't added again on every restart.
+  async function addLeadContext(ctx: ExtensionContext) {
+    const result = await pi.exec("verp", ["_pi", "lead_context", sessionId(ctx)], {
+      timeout: 10_000,
+    });
+    if (result.code !== 0) return;
+    let context: { text: string; digest: string } | null;
+    try {
+      context = JSON.parse(result.stdout);
+    } catch {
+      return;
+    }
+    if (!context) return;
+    const entries = ctx.sessionManager.getBranch();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i] as {
+        type: string;
+        customType?: string;
+        details?: { digest?: string };
+      };
+      if (entry.type === "custom_message" && entry.customType === "verp-lead-context") {
+        if (entry.details?.digest === context.digest) return;
+        break;
+      }
+    }
+    pi.sendMessage(
+      {
+        customType: "verp-lead-context",
+        content: context.text,
+        display: true,
+        details: { digest: context.digest },
+      },
+      { triggerTurn: false },
+    );
+  }
+
+  pi.registerMessageRenderer("verp-lead-context", (message, { expanded, outputPad }, theme) => {
+    const text = String(message.content);
+    const shown = expanded ? text : text.split("\n")[0];
+    const box = new Box(outputPad, 1, (t) => theme.bg("customMessageBg", t));
+    box.addChild(new Text(theme.fg("accent", "team context") + `\n${shown}`, 0, 0));
+    return box;
+  });
+
+  function listen(ctx: ExtensionContext, starting = false) {
     if (socketPath) {
       try {
         unlinkSync(socketPath);
@@ -320,7 +369,9 @@ export default function (pi: ExtensionAPI) {
       () => void refreshTeam(ctx).then(() => deliver(ctx)),
       30_000,
     );
-    void refreshTeam(ctx).then(() => deliver(ctx));
+    void refreshTeam(ctx)
+      .then(() => (starting ? addLeadContext(ctx) : undefined))
+      .then(() => deliver(ctx));
   }
 
   function stopListening() {
@@ -347,7 +398,7 @@ export default function (pi: ExtensionAPI) {
     if (id) {
       hook("hook_session_start", ...flags, id, ctx.cwd, previous, event.reason);
     }
-    listen(ctx);
+    listen(ctx, event.reason !== "reload");
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {
@@ -827,6 +878,34 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({}),
     async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
       return taskCommand("task_get", [], [], sessionId(ctx), signal);
+    },
+  });
+
+  pi.registerTool({
+    name: "team_notes_get",
+    label: "Team notes get",
+    description:
+      "Read your team's notes: the plan and decisions you keep there. They survive compaction and new sessions.",
+    promptSnippet: "Read your team's notes",
+    defaultActive: false,
+    parameters: Type.Object({}),
+    async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
+      return taskCommand("team_notes_get", [], [], sessionId(ctx), signal);
+    },
+  });
+
+  pi.registerTool({
+    name: "team_notes_set",
+    label: "Team notes set",
+    description:
+      "Replace your team's notes with new text, at most 6000 characters. Keep the current plan, key decisions and anything you'd need to pick the work up again after a new session. Read them first with team_notes_get so you don't drop anything.",
+    promptSnippet: "Replace your team's notes",
+    defaultActive: false,
+    parameters: Type.Object({
+      notes: Type.String({ description: "The full new notes, in markdown" }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      return taskCommand("team_notes_set", [], [params.notes], sessionId(ctx), signal);
     },
   });
 
