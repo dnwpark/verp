@@ -56,6 +56,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_handoff,
     cmd_internal_pi_team_compact,
     cmd_internal_pi_team_retire,
     cmd_internal_pi_team_create_subteam,
@@ -345,6 +346,11 @@ def main() -> None:
     p_pi_team_compact.add_argument("session_id")
     p_pi_team_compact.add_argument("member")
     p_pi_team_compact.add_argument("--focus")
+    p_pi_team_handoff = pi_sub.add_parser("team_handoff")
+    p_pi_team_handoff.add_argument("session_id")
+    p_pi_team_handoff.add_argument("member")
+    p_pi_team_handoff.add_argument("--brief")
+    p_pi_team_handoff.add_argument("--message")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -574,6 +580,12 @@ def main() -> None:
             sys.exit(
                 cmd_internal_pi_team_compact(
                     args.session_id, args.member, args.focus
+                )
+            )
+        elif args.pi_command == "team_handoff":
+            sys.exit(
+                cmd_internal_pi_team_handoff(
+                    args.session_id, args.member, args.brief, args.message
                 )
             )
         elif args.pi_command == "take_reply":

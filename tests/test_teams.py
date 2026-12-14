@@ -402,6 +402,7 @@ def test_team_tools_by_role(verp: Verp) -> None:
         "team_create_subteam",
         "team_retire",
         "team_compact",
+        "team_handoff",
     ]
     _start(verp, "abc-1")
     assert (
@@ -1789,3 +1790,24 @@ def test_team_compact(verp: Verp) -> None:
         server.close()
         path.unlink(missing_ok=True)
         stand_in.kill()
+
+
+def test_team_handoff_errors(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    result = verp("_pi", "team_handoff", "--", "abc-1", "lead")
+    assert "only available to team leads" in result.stderr
+    assert (
+        "isn't one of your members"
+        in verp("_pi", "team_handoff", "--", lead, "x").stderr
+    )
+    # A member already working on the lead's message can't be asked for a
+    # summary.
+    assert _send(verp, lead, "docs", "busy work").returncode == 0
+    busy = verp("_pi", "team_handoff", "--", lead, "docs")
+    assert busy.returncode == 1 and "still working" in busy.stderr
+    verp("_pi", "hook_session_end", "abc-1", "0")
+    stopped = verp("_pi", "team_handoff", "--", lead, "docs")
+    assert (
+        stopped.returncode == 1
+        and "is stopped. Resume it first." in stopped.stderr
+    )

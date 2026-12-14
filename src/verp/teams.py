@@ -317,6 +317,7 @@ def team_tools(member: MemberInfo) -> list[str]:
             "team_create_subteam",
             "team_retire",
             "team_compact",
+            "team_handoff",
         ]
     return ["task_get"]
 

@@ -463,3 +463,106 @@ def team_compact(session_id: str, member: str, focus: str | None) -> str:
             else "."
         )
     return result
+
+
+_HANDOFF_PROMPT = """\
+Your lead is moving you to a fresh session to free up context. Write a \
+handoff summary for your next session. Cover what you're working on, what's \
+done and what's left, key decisions and why, anything that tripped you up, \
+the state of your branches and pull requests, and what you were about to do \
+next. Besides your task, it's all your next session will know, so be \
+complete but concise. Reply with only the summary."""
+_SUMMARY_TIMEOUT = 10 * 60
+_SWITCH_TIMEOUT = 30.0
+
+
+def team_handoff(
+    session_id: str, member: str, brief: str | None, message: str | None
+) -> str:
+    """Move a member to a fresh session that starts from its own handoff
+    summary and its task or `brief`. With `message`, send it once the new
+    session runs."""
+    from verp.agent import short_id
+    from verp.db import MessageKind, Outcome, assigned_tasks, take_reply
+    from verp.time import now_ms
+
+    lead = _session_lead(session_id, "team_handoff")
+    target = _find_reachable(lead, member, all_members())
+    address = _addresses()[target.id]
+    agent = running_agent(target)
+    if agent is None:
+        raise ValueError(f"{address} is stopped. Resume it first.")
+
+    _, ask_id = send_message(
+        session_id, address, _HANDOFF_PROMPT, MessageKind.ASK
+    )
+    deadline = time.monotonic() + _SUMMARY_TIMEOUT
+    reply = None
+    while reply is None and time.monotonic() < deadline:
+        time.sleep(1)
+        reply = take_reply(ask_id, now_ms())
+    if reply is None:
+        raise ValueError(
+            f"{address} hasn't written its handoff summary after"
+            f" {_SUMMARY_TIMEOUT // 60} minutes. Its reply will arrive as a"
+            " message, and the handoff didn't happen."
+        )
+    if reply.outcome != Outcome.COMPLETED or not reply.body.strip():
+        raise ValueError(
+            f"{address}'s summary run ended {reply.outcome}, so the handoff"
+            " didn't happen."
+        )
+
+    work = brief.strip() if brief and brief.strip() else ""
+    if not work:
+        tasks = assigned_tasks(target.id)
+        work = "\n\n".join(
+            f"### Task #{t.id}: {t.title}\n\n{t.body}" for t in tasks
+        )
+    sections = [
+        f"This session continues the work of {address}, handed off from"
+        " a previous session to free up context.",
+        "## Handoff summary\n\n" + reply.body.strip(),
+    ]
+    if work:
+        sections.append("## Your work\n\n" + work)
+    text = "\n\n".join(sections)
+
+    agent = running_agent(target)
+    if agent is None:
+        raise ValueError(f"{address} stopped before the handoff")
+    answer = ask_agent(agent, {"handoff": text}, 30)
+    if answer.get("error") == "busy":
+        raise ValueError(
+            f"{address} got busy before the handoff. Try again later."
+        )
+    if answer.get("error"):
+        raise ValueError(f"the handoff failed: {answer['error']}")
+
+    old_session = target.session_id
+    deadline = time.monotonic() + _SWITCH_TIMEOUT
+    moved = target
+    while moved.session_id == old_session and time.monotonic() < deadline:
+        time.sleep(0.5)
+        moved = next(m for m in all_members() if m.id == target.id)
+    if moved.session_id == old_session:
+        raise ValueError(f"{address} didn't switch to a new session")
+
+    result = (
+        f"Handed {address} off to a fresh session"
+        f" ({short_id(moved.session_id)}), starting from its summary"
+        + (
+            " and your brief."
+            if brief and brief.strip()
+            else " and its tasks." if work else "."
+        )
+    )
+    if not message or not message.strip():
+        return result + " It's idle. Send it a message to carry on."
+    if wait_until_running(moved) is None:
+        return (
+            result
+            + " Its new session hasn't registered, so your message wasn't sent."
+        )
+    send_message(session_id, address, message)
+    return result + " Sent your message. Its reply will arrive as a message."
