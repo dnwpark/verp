@@ -145,6 +145,71 @@ def cmd_team_new(
     return 0
 
 
+def cmd_team_delete(path: str) -> int:
+    """Delete a team, its subteams and their records, then offer to delete
+    each of their projects."""
+    from verp.commands import delete_project_interactively
+    from verp.db import all_project_infos, delete_team_records, team_tasks
+
+    team = find_team(path)
+    if team is None:
+        err(f"no team '{path}'")
+        return 1
+    teams = all_teams()
+    paths = team_paths(teams)
+    path = paths[team.id]
+    ids = [
+        t.id
+        for t in teams
+        if paths[t.id] == path or paths[t.id].startswith(f"{path}/")
+    ]
+    members = [
+        m for m in all_members(include_archived=True) if m.team_id in ids
+    ]
+    running = [
+        f"{paths[m.team_id]}/{m.name}"
+        for m in members
+        if m.archived_at is None and running_agent(m) is not None
+    ]
+    if running:
+        err(f"stop these members first: {', '.join(running)}")
+        return 1
+
+    tasks = sum(len(team_tasks(i)) for i in ids)
+    subteams = len(ids) - 1
+    print(
+        f"team '{path}': {subteams} subteam{'s' if subteams != 1 else ''},"
+        f" {len(members)} member{'s' if len(members) != 1 else ''},"
+        f" {tasks} task{'s' if tasks != 1 else ''}, and their messages"
+    )
+    if input("delete these records? [y/N] ").strip().lower() != "y":
+        print("aborted")
+        return 1
+    delete_team_records(ids)
+    print(f"deleted team '{path}'")
+
+    root = Path(team.root_dir)
+    projects = [p for p in all_project_infos() if p.name.startswith(f"{path}/")]
+    for project in projects:
+        print()
+        delete_project_interactively(project)
+    # Remove the team's folders that are now empty.
+    for folder in sorted(
+        (d for d in (root / path).rglob("*") if d.is_dir()),
+        key=lambda d: len(d.parts),
+        reverse=True,
+    ):
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+    try:
+        (root / path).rmdir()
+    except OSError:
+        pass
+    return 0
+
+
 def _member_state(
     member: MemberInfo, agents: dict[str, AgentInfo]
 ) -> tuple[str, str]:
@@ -250,6 +315,7 @@ def team_tools(member: MemberInfo) -> list[str]:
             "team_stop",
             "team_spawn",
             "team_create_subteam",
+            "team_retire",
         ]
     return ["task_get"]
 

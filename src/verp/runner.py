@@ -397,3 +397,34 @@ def team_create_subteam(
         )
     send_message(session_id, f"{name}/{LEAD_NAME}", brief)
     return f"{created} Sent it the brief. Its reply will arrive as a message."
+
+
+def team_retire(session_id: str, member: str) -> str:
+    """Stop a member if it's running and archive it. Its project stays."""
+    from verp.db import MemberRole, archive_member, team_tasks
+    from verp.time import now_ms
+
+    lead = _session_lead(session_id, "team_retire")
+    target = _find_reachable(lead, member, all_members())
+    address = _addresses()[target.id]
+    if target.role == MemberRole.LEAD:
+        raise ValueError(
+            f"{address} leads a subteam, and subteams can't be retired yet."
+            " Ask the user to delete the subteam with `verp team delete`."
+        )
+    if stop_member(target):
+        # Give pi a moment to shut down and reply to any open message.
+        deadline = time.monotonic() + 10
+        while running_agent(target) is not None and time.monotonic() < deadline:
+            time.sleep(0.3)
+    archive_member(target.id, now_ms())
+    result = f"Retired {address}. Its project {target.cwd} stays for review or merge."
+    open_tasks = [
+        t
+        for t in team_tasks(lead.team_id)
+        if t.assignee_member_id == target.id and t.closed_at is None
+    ]
+    if open_tasks:
+        ids = ", ".join(f"#{t.id}" for t in open_tasks)
+        result += f" It still has open tasks {ids}. Reassign or close them."
+    return result

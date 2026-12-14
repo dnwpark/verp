@@ -400,6 +400,7 @@ def test_team_tools_by_role(verp: Verp) -> None:
         "team_stop",
         "team_spawn",
         "team_create_subteam",
+        "team_retire",
     ]
     _start(verp, "abc-1")
     assert (
@@ -1612,3 +1613,108 @@ def test_team_create_subteam(verp: Verp, tmp_path: Path) -> None:
     assert "only available to team leads" in err(
         "--", sub_lead["session_id"] + "x", "infra", "b"
     )
+
+
+def test_team_retire(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    assert (
+        verp("_pi", "task_add", "--", lead, "Write docs", "b").returncode == 0
+    )
+    assert verp("_pi", "task_assign", "--", lead, "1", "docs").returncode == 0
+    stand_in = subprocess.Popen(["sleep", "60"])
+    try:
+        # docs runs under the stand-in's pid.
+        with _db(verp) as conn:
+            conn.execute("UPDATE agents SET verp_pid = ?", (stand_in.pid,))
+        result = verp("_pi", "team_retire", "--", lead, "docs")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.startswith(
+            "Retired platform/docs. Its project /w/x stays"
+        )
+        assert (
+            "It still has open tasks #1. Reassign or close them."
+            in result.stdout
+        )
+        assert stand_in.wait(timeout=5) == -15
+    finally:
+        stand_in.kill()
+    with _db(verp) as conn:
+        row = conn.execute(
+            "SELECT archived_at FROM members WHERE name = 'docs'"
+        ).fetchone()
+    assert row["archived_at"] is not None
+    assert (
+        "isn't one of your members"
+        in verp("_pi", "team_retire", "--", lead, "docs").stderr
+    )
+
+    # Subteam leads can't be retired.
+    with _db(verp) as conn:
+        conn.execute(
+            "INSERT INTO teams (name, parent_team_id, root_dir, created_at)"
+            " VALUES ('ua', 1, '/w', 0)"
+        )
+        conn.execute(
+            "INSERT INTO members (team_id, name, role, session_id, cwd, created_at)"
+            " VALUES (2, 'lead', 'lead', 'sub', '/w', 0)"
+        )
+    refused = verp("_pi", "team_retire", "--", lead, "ua/lead")
+    assert refused.returncode == 1 and "can't be retired yet" in refused.stderr
+
+
+def test_team_delete(verp: Verp, tmp_path: Path) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("team", "new", "platform", "origin").returncode == 0
+    lead = _lead_session(verp)
+    env = _spawning_tmux(tmp_path, work.parent / "data")
+    assert (
+        verp(
+            "_pi",
+            "team_spawn",
+            "--repo",
+            "origin",
+            "--brief",
+            "b",
+            "--",
+            lead,
+            "docs",
+            extra_env=env,
+        ).returncode
+        == 0
+    )
+    assert (
+        verp(
+            "_pi", "team_create_subteam", "--", lead, "ua", "b", extra_env=env
+        ).returncode
+        == 0
+    )
+    assert verp("team", "new", "infra").returncode == 0
+
+    running = verp("team", "delete", "platform")
+    assert running.returncode == 1
+    assert (
+        "stop these members first: platform/docs, platform/ua/lead"
+        in running.stderr
+    )
+    with _db(verp) as conn:
+        conn.execute("DELETE FROM agents")
+
+    aborted = verp("team", "delete", "platform", input="n\n")
+    assert aborted.returncode == 1
+    assert "team 'platform': 1 subteam, 3 members, 0 tasks" in aborted.stdout
+
+    # Yes to the records, then for each project: no to platform/_, yes to
+    # the others.
+    done = verp("team", "delete", "platform", input="y\nn\ny\ny\n")
+    assert done.returncode == 0, done.stderr
+    assert "deleted team 'platform'" in done.stdout
+    with _db(verp) as conn:
+        assert [r[0] for r in conn.execute("SELECT name FROM teams")] == [
+            "infra"
+        ]
+        assert conn.execute("SELECT count(*) FROM members").fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM messages").fetchone()[0] == 0
+    assert (work / "platform" / "_").is_dir()
+    assert not (work / "platform" / "docs").exists()
+    assert not (work / "platform" / "ua").exists()
+    assert verp("team", "delete", "nope").returncode == 1

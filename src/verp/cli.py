@@ -37,6 +37,7 @@ from verp.teams import (
     cmd_member_history,
     cmd_member_resume,
     cmd_team_attach,
+    cmd_team_delete,
     cmd_team_detach,
     cmd_team_list,
     cmd_team_new,
@@ -55,6 +56,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_retire,
     cmd_internal_pi_team_create_subteam,
     cmd_internal_pi_team_spawn,
     cmd_internal_pi_team_resume,
@@ -234,6 +236,10 @@ def main() -> None:
         "resume", help="resume a team's lead in this terminal"
     )
     p_team_resume.add_argument("team", help="team path, eg. platform")
+    p_team_delete = team_sub.add_parser(
+        "delete", help="delete a team, its subteams and their records"
+    )
+    p_team_delete.add_argument("team", help="team path, eg. platform")
     team_sub.add_parser("list", help="list teams")
     team_sub.add_parser("tree", help="show teams and their members")
 
@@ -331,6 +337,9 @@ def main() -> None:
     p_pi_team_create_subteam.add_argument("name")
     p_pi_team_create_subteam.add_argument("brief")
     p_pi_team_create_subteam.add_argument("--repo", action="append", default=[])
+    p_pi_team_retire = pi_sub.add_parser("team_retire")
+    p_pi_team_retire.add_argument("session_id")
+    p_pi_team_retire.add_argument("member")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -456,6 +465,8 @@ def main() -> None:
             sys.exit(cmd_team_detach(args.member))
         elif args.team_command == "resume":
             sys.exit(cmd_member_resume(f"{args.team.strip('/')}/lead"))
+        elif args.team_command == "delete":
+            sys.exit(cmd_team_delete(args.team))
         elif args.team_command == "list":
             sys.exit(cmd_team_list())
         elif args.team_command == "tree":
@@ -552,6 +563,8 @@ def main() -> None:
                     args.session_id, args.name, args.repo, args.brief
                 )
             )
+        elif args.pi_command == "team_retire":
+            sys.exit(cmd_internal_pi_team_retire(args.session_id, args.member))
         elif args.pi_command == "take_reply":
             sys.exit(
                 cmd_internal_pi_take_reply(args.session_id, args.message_id)

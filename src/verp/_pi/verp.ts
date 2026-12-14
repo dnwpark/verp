@@ -161,6 +161,7 @@ export default function (pi: ExtensionAPI) {
     "team_stop",
     "team_spawn",
     "team_create_subteam",
+    "team_retire",
   ];
 
   function applyTeamTools() {
@@ -1012,6 +1013,26 @@ export default function (pi: ExtensionAPI) {
         throw new Error(result.stderr.trim() || "verp _pi team_spawn failed");
       }
       return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
+    },
+  });
+
+  pi.registerTool({
+    name: "team_retire",
+    label: "Team retire",
+    description:
+      "Finish with one of your members: stop it if it's running and remove it from the team. Its project, branch and pull requests stay, for review or merge. Its conversation stays in history, and team_history still shows your messages with it.",
+    promptSnippet: "Retire a team member whose work is done",
+    promptGuidelines: [
+      "Retire a member once its work is done, eg. its pull requests are merged, or when it's no longer needed. Reassign or close its open tasks first.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      return taskCommand("team_retire", [], [params.member], sessionId(ctx), signal);
     },
   });
 
