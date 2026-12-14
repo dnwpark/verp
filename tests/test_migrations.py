@@ -89,6 +89,7 @@ def test_migrate_from_zero(data_dir: Path) -> None:
             ("created_at", "INTEGER", True),
             ("brief", "TEXT", True),
             ("notes", "TEXT", True),
+            ("archived_at", "INTEGER", False),
         ]
         assert _pk(conn, "teams") == {"id"}
 

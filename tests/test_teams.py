@@ -1650,19 +1650,6 @@ def test_team_retire(verp: Verp) -> None:
         in verp("_pi", "team_retire", "--", lead, "docs").stderr
     )
 
-    # Subteam leads can't be retired.
-    with _db(verp) as conn:
-        conn.execute(
-            "INSERT INTO teams (name, parent_team_id, root_dir, created_at)"
-            " VALUES ('ua', 1, '/w', 0)"
-        )
-        conn.execute(
-            "INSERT INTO members (team_id, name, role, session_id, cwd, created_at)"
-            " VALUES (2, 'lead', 'lead', 'sub', '/w', 0)"
-        )
-    refused = verp("_pi", "team_retire", "--", lead, "ua/lead")
-    assert refused.returncode == 1 and "can't be retired yet" in refused.stderr
-
 
 def test_team_delete(verp: Verp, tmp_path: Path) -> None:
     work: Path = verp.work  # type: ignore[attr-defined]
@@ -1841,3 +1828,82 @@ def test_config_and_confirm_spawn(verp: Verp) -> None:
     assert (
         unknown.returncode == 1 and "unknown setting 'nope'" in unknown.stderr
     )
+
+
+def test_retire_subteam(verp: Verp, tmp_path: Path) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    env = _spawning_tmux(tmp_path, work.parent / "data")
+    assert (
+        verp(
+            "_pi", "team_create_subteam", "--", lead, "ua", "b", extra_env=env
+        ).returncode
+        == 0
+    )
+    with _db(verp) as conn:
+        ua_lead = str(
+            conn.execute(
+                "SELECT session_id FROM members WHERE team_id = 2"
+            ).fetchone()[0]
+        )
+    # A subteam below it, with a member, created by the subteam's lead.
+    assert (
+        verp(
+            "_pi",
+            "team_create_subteam",
+            "--",
+            ua_lead,
+            "ui",
+            "b",
+            extra_env=env,
+        ).returncode
+        == 0
+    )
+    assert (
+        verp(
+            "_pi",
+            "team_spawn",
+            "--brief",
+            "b",
+            "--",
+            ua_lead,
+            "api",
+            extra_env=env,
+        ).returncode
+        == 0
+    )
+
+    result = verp("_pi", "team_retire", "--", lead, "ua/lead")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith(
+        "Retired the subteam platform/ua, with its 3 members and 1 subteam below it."
+    )
+    with _db(verp) as conn:
+        teams = conn.execute(
+            "SELECT name, archived_at FROM teams ORDER BY id"
+        ).fetchall()
+        members = conn.execute(
+            "SELECT name, archived_at FROM members WHERE team_id != 1"
+        ).fetchall()
+    assert [(t[0], t[1] is not None) for t in teams] == [
+        ("platform", False),
+        ("ua", True),
+        ("ui", True),
+    ]
+    assert all(m[1] is not None for m in members) and len(members) == 3
+
+    assert "ua/" not in verp("team", "tree").stdout
+    assert json.loads(verp("_pi", "team_paths").stdout) == ["platform"]
+    assert "ua" not in verp("_pi", "team_list", lead).stdout
+    # Its name stays taken until the team is deleted.
+    taken = verp(
+        "_pi", "team_create_subteam", "--", lead, "ua", "b", extra_env=env
+    )
+    assert (
+        taken.returncode == 1
+        and "retired team is still named 'platform/ua'" in taken.stderr
+    )
+    deleted = verp("team", "delete", "platform/ua", input="y\nn\nn\nn\n")
+    assert deleted.returncode == 0, deleted.stderr
+    assert "team 'platform/ua': 1 subteam, 3 members" in deleted.stdout
