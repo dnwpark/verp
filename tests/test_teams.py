@@ -1273,5 +1273,16 @@ def test_team_notes_and_lead_context(verp: Verp) -> None:
     assert pi("team_notes_get", "--", lead).strip() == "- Docs first"
 
     assert json.loads(pi("lead_context", "abc-1")) is None
+
+    # A team created without a brief has no Brief section.
+    assert verp("team", "new", "infra").returncode == 0
+    with _db(verp) as conn:
+        infra_lead = str(
+            conn.execute(
+                "SELECT session_id FROM members WHERE team_id = 2"
+            ).fetchone()[0]
+        )
+    infra = json.loads(pi("lead_context", infra_lead))["text"]
+    assert "## Brief" not in infra and "## Notes" in infra
     result = verp("_pi", "team_notes_set", "--", "abc-1", "x")
     assert "only available to team leads" in result.stderr

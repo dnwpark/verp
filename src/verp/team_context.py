@@ -47,7 +47,10 @@ def lead_context(session_id: str) -> dict[str, str] | None:
     sections = [
         f"Context for your team `{path}`, from verp's records. They're"
         " current, so trust them over older parts of this conversation.",
-        "## Brief\n\n" + (team.brief or "No brief was given."),
+    ]
+    if team.brief:
+        sections.append("## Brief\n\n" + team.brief)
+    sections += [
         "## Notes\n\n"
         + (
             team.notes
@@ -60,7 +63,7 @@ def lead_context(session_id: str) -> dict[str, str] | None:
     text = "\n\n".join(sections)
     # Members' live state changes all the time, so it isn't part of the
     # digest.
-    stable = "\n\n".join(sections[:4])
+    stable = "\n\n".join(sections[:-1])
     return {
         "text": text,
         "digest": hashlib.sha256(stable.encode()).hexdigest()[:16],
