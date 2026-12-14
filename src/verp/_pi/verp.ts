@@ -898,7 +898,7 @@ export default function (pi: ExtensionAPI) {
     name: "team_notes_set",
     label: "Team notes set",
     description:
-      "Replace your team's notes with new text. Keep the plan, key decisions and anything you'd need to pick the work up again after a new session. Read them first with team_notes_get so you don't drop anything.",
+      "Replace your team's notes with new text, at most 6000 characters. Keep the current plan, key decisions and anything you'd need to pick the work up again after a new session. Read them first with team_notes_get so you don't drop anything.",
     promptSnippet: "Replace your team's notes",
     defaultActive: false,
     parameters: Type.Object({

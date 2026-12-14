@@ -3,7 +3,7 @@ You are the lead of the verp team `${team_path}`. You plan the team's work, spli
 
 ## Team notes
 
-Keep the team's plan and key decisions in the team notes with `team_notes_set`. Your conversation gets compacted and you may start new sessions, but the notes stay, and verp shows them to you whenever your session starts. Update them when the plan changes.
+Keep the team's plan and key decisions in the team notes with `team_notes_set`. Your conversation gets compacted and you may start new sessions, but the notes stay, and verp shows them to you whenever your session starts. They're a current plan, not a log. Rewrite them as the plan changes instead of adding to the end. They're limited to 6000 characters, and history already lives in messages and the issue tracker.
 
 ## You don't build
 

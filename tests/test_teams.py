@@ -1267,6 +1267,11 @@ def test_team_notes_and_lead_context(verp: Verp) -> None:
     assert "#1  open  Write docs  unassigned" in after["text"]
     assert after["digest"] != first["digest"]
 
+    too_long = verp("_pi", "team_notes_set", "--", lead, "x" * 6001)
+    assert too_long.returncode == 1
+    assert "over the limit of 6000" in too_long.stderr
+    assert pi("team_notes_get", "--", lead).strip() == "- Docs first"
+
     assert json.loads(pi("lead_context", "abc-1")) is None
     result = verp("_pi", "team_notes_set", "--", "abc-1", "x")
     assert "only available to team leads" in result.stderr

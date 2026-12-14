@@ -6,6 +6,10 @@ from verp.db import all_teams, set_team_notes, team_tasks
 from verp.tasks import _task_line
 from verp.teams import _addresses, _session_lead, team_list, team_paths
 
+# Notes are added in full whenever a lead's session starts, so they're
+# capped to keep that context small.
+NOTES_LIMIT = 6000
+
 
 def notes_get(session_id: str) -> str:
     lead = _session_lead(session_id, "team_notes_get")
@@ -15,7 +19,14 @@ def notes_get(session_id: str) -> str:
 
 def notes_set(session_id: str, notes: str) -> str:
     lead = _session_lead(session_id, "team_notes_set")
-    set_team_notes(lead.team_id, notes.strip())
+    notes = notes.strip()
+    if len(notes) > NOTES_LIMIT:
+        raise ValueError(
+            f"the notes are {len(notes)} characters, over the limit of"
+            f" {NOTES_LIMIT}. Condense them to the current plan and key"
+            " decisions, and leave history to messages and the issue tracker."
+        )
+    set_team_notes(lead.team_id, notes)
     return "Saved the team notes."
 
 
