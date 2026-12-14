@@ -106,23 +106,44 @@ The monitor shows every running agent with its directory, status and last activi
 | `p` | Pause or unpause the selected agent |
 | `P` | Pin or unpin the selected agent |
 | `Delete` | Clear the selected agent |
-| `A` | Show or hide archived team members |
+| `r` | Start the selected team member |
+| `i` | Read the selected team member's messages |
+| `T` | Show or hide each team's tasks |
+| `A` | Show or hide retired teams and members |
 | `q` | Quit |
 
 Focusing windows works in Apple Terminal, iTerm2, kitty and Ghostty 1.4 or later. verp turns on remote control in kitty the first time it runs there.
 
 ## Teams
 
-Teams are a work in progress. A team is a group of pi agents with a lead. Each member keeps its own session, so you can stop it and pick it up later.
+A team is a group of pi agents with a lead. You give the lead a goal. It plans the work, splits it into tasks, and hands each task to a member. Each member works in its own project and opens draft pull requests for you to review. Members report back to the lead when they finish.
 
 ```bash
-verp team new <name> [repos...]                       # Create a team and its lead
-verp team list                                        # List teams
-verp team tree                                        # Show teams and their members
-verp team attach <team> <agent> --name <name>         # Add a running agent to a team
-verp member new <team> --session <id> --name <name>   # Add a saved pi session to a team
-verp team detach <team>/<name>                        # Take a member out of its team
-verp member resume <team>/<name>                      # Resume a member in this terminal
+verp team new <name> [repos...] --brief "<goal>"   # Create a team and its lead
+verp team resume <name>                           # Resume the lead in this terminal
+```
+
+Leads can add members and subteams themselves. They ask you first, and you can say no with a reason. Turn this off with `verp config team.confirm_spawn false`.
+
+Members started by a lead run in the background in tmux. Press `Enter` on one in the monitor to open it, or attach yourself with `tmux -L verp attach -t verp-<team>`. Members keep their sessions, so you can stop one and pick it up later.
+
+You can also put sessions on a team yourself.
+
+```bash
+verp team attach <team> <agent> --name <name>         # Add a running agent
+verp member new <team> --session <id> --name <name>   # Add a saved pi session
+verp team detach <team>/<name>                        # Take a member out
+```
+
+These show what a team is doing.
+
+```bash
+verp team list                         # List teams
+verp team tree                         # Show teams and their members
+verp member status <team>/<name>       # Show a member's state, branches and last message
+verp member history <team>/<name>      # Show a member's messages
+verp member resume <team>/<name>       # Resume a member in this terminal
+verp team delete <team>                # Delete a team and offer to delete its projects
 ```
 
 A team's projects live in a folder named after the team. The lead works in `<name>/_` and each member gets its own project beside it.
