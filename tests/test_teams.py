@@ -1811,3 +1811,33 @@ def test_team_handoff_errors(verp: Verp) -> None:
         stopped.returncode == 1
         and "is stopped. Resume it first." in stopped.stderr
     )
+
+
+def test_config_and_confirm_spawn(verp: Verp) -> None:
+    listing = verp("config")
+    assert listing.returncode == 0
+    assert listing.stdout.startswith("team.confirm_spawn = true  # Ask before")
+    assert verp("config", "team.confirm_spawn").stdout.strip() == "true"
+
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    assert (
+        json.loads(verp("_pi", "team_state", lead).stdout)["confirm_spawn"]
+        is True
+    )
+
+    result = verp("config", "team.confirm_spawn", "off")
+    assert result.returncode == 0
+    assert result.stdout.strip() == "team.confirm_spawn = false"
+    assert verp("config", "team.confirm_spawn").stdout.strip() == "false"
+    assert (
+        json.loads(verp("_pi", "team_state", lead).stdout)["confirm_spawn"]
+        is False
+    )
+
+    bad = verp("config", "team.confirm_spawn", "maybe")
+    assert bad.returncode == 1 and "isn't true or false" in bad.stderr
+    unknown = verp("config", "nope")
+    assert (
+        unknown.returncode == 1 and "unknown setting 'nope'" in unknown.stderr
+    )

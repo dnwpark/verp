@@ -1344,3 +1344,22 @@ def delete_team_records(team_ids: list[int]) -> None:
                 f"DELETE FROM members WHERE team_id IN ({marks})", team_ids
             )
             conn.execute(f"DELETE FROM teams WHERE id IN ({marks})", team_ids)
+
+
+def get_setting_text(key: str) -> str | None:
+    if not _db_path(DATA_DIR).exists():
+        return None
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT value FROM config WHERE key = ?", (f"setting:{key}",)
+        ).fetchone()
+    return None if row is None else str(row["value"])
+
+
+def set_setting_text(key: str, value: str) -> None:
+    with _db() as conn:
+        with conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+                (f"setting:{key}", value),
+            )

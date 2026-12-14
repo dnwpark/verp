@@ -40,6 +40,7 @@ from verp.db import (
     take_undelivered_messages,
 )
 from verp.paths import agent_socket_path
+from verp.settings import get_setting
 from verp.pi_terminal import cmd_pi
 from verp.status import console
 from verp.time import now_ms
@@ -322,7 +323,7 @@ def team_tools(member: MemberInfo) -> list[str]:
     return ["task_get"]
 
 
-def team_state(session_id: str) -> dict[str, str | list[str]] | None:
+def team_state(session_id: str) -> dict[str, str | list[str] | bool] | None:
     """The membership of `session_id`, as the pi extension sees it."""
     teams = all_teams()
     paths = team_paths(teams)
@@ -337,6 +338,7 @@ def team_state(session_id: str) -> dict[str, str | list[str]] | None:
         "role": member.role,
         "prompt": team_prompt(member, paths[member.team_id]),
         "tools": team_tools(member),
+        "confirm_spawn": get_setting("team.confirm_spawn"),
     }
 
 
