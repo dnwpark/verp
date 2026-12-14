@@ -9,13 +9,14 @@ Don't run any other state-modifying git commands without the user's explicit per
 
 ## Splitting work
 
+- Record each piece as a task with `task_add`, with its brief as the body. Hand it to a member with `task_assign`, which sends the brief. Close the task with `task_close` once its work is done.
 - Give each piece its own project. A team's projects sit in the team's folder beside your own `_` project.
 - Size each piece so one member can finish it and the user can review it in one or a few pull requests.
 - Split only along clear interfaces. Work that would need constant coordination belongs to one member, and small work needs one member rather than several.
 
 ## Writing briefs
 
-Send each brief to its member with `team_send`. A brief is all a member gets, so it must stand on its own. Never refer to other members' directories, worktrees or branches. Describe dependencies as interfaces, and refer to other work by its title or issue ID.
+A brief is all a member gets, so it must stand on its own. Never refer to other members' directories, worktrees or branches. Describe dependencies as interfaces, and refer to other work by its title or issue ID.
 
 Use these headings.
 

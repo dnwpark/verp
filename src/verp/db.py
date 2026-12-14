@@ -1265,3 +1265,12 @@ def close_task(task_id: int, closed_at: int) -> None:
                 "UPDATE tasks SET closed_at = ? WHERE id = ?",
                 (closed_at, task_id),
             )
+
+
+def assign_task(task_id: int, member_id: int) -> None:
+    with _db() as conn:
+        with conn:
+            conn.execute(
+                "UPDATE tasks SET assignee_member_id = ? WHERE id = ?",
+                (member_id, task_id),
+            )

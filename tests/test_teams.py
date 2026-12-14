@@ -392,6 +392,7 @@ def test_team_tools_by_role(verp: Verp) -> None:
         "task_add",
         "task_list",
         "task_close",
+        "task_assign",
         "task_get",
     ]
     _start(verp, "abc-1")
@@ -1156,3 +1157,64 @@ def test_task_errors(verp: Verp) -> None:
     # Another team's task isn't yours to close.
     assert "no task #1" in err("task_close", "--", lead, "1")
     assert "only available to team members" in err("task_get", "--", "nobody")
+
+
+def test_task_assign(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    _start(verp, "def-1")
+    assert (
+        verp("team", "attach", "platform", "def", "--name", "api").returncode
+        == 0
+    )
+    added = verp(
+        "_pi",
+        "task_add",
+        "--ref",
+        "ENG-7",
+        "--",
+        lead,
+        "Write the docs",
+        "## Goal\nDocs.",
+    )
+    assert added.returncode == 0, added.stderr
+
+    result = verp("_pi", "task_assign", "--", lead, "1", "docs")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == (
+        "Assigned task #1 to platform/docs and sent it the brief."
+    )
+    brief = _inbox(verp, "abc-1")[0]["body"]
+    assert isinstance(brief, str)
+    assert brief.startswith(
+        "Your task #1: Write the docs (ENG-7)\n\n## Goal\nDocs."
+    )
+    assert brief.endswith("with task_get.")
+    assert verp("_pi", "task_get", "--", "abc-1").stdout.startswith(
+        "#1 Write the docs"
+    )
+
+    # A member still on the lead's previous message can't be assigned, and
+    # nothing changes.
+    assert (
+        verp("_pi", "task_add", "--", lead, "More docs", "body").returncode == 0
+    )
+    busy = verp("_pi", "task_assign", "--", lead, "2", "docs")
+    assert busy.returncode == 1 and "still working" in busy.stderr
+    assert (
+        "#2  open  More docs  unassigned"
+        in verp("_pi", "task_list", "--", lead).stdout
+    )
+
+    # Reassigning says the previous assignee wasn't told.
+    moved = verp("_pi", "task_assign", "--", lead, "1", "api")
+    assert (
+        "It was assigned to platform/docs, who hasn't been told."
+        in moved.stdout
+    )
+    assert verp("_pi", "task_get", "--", "abc-1").stdout.strip() == (
+        "You have no assigned tasks."
+    )
+
+    assert verp("_pi", "task_close", "--", lead, "2").returncode == 0
+    closed = verp("_pi", "task_assign", "--", lead, "2", "api")
+    assert closed.returncode == 1 and "is closed" in closed.stderr
