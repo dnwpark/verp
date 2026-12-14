@@ -54,6 +54,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_peek,
     cmd_internal_pi_team_status,
     cmd_internal_pi_team_history,
     cmd_internal_pi_inbox,
@@ -263,6 +264,10 @@ def main() -> None:
     p_pi_team_status = pi_sub.add_parser("team_status")
     p_pi_team_status.add_argument("session_id")
     p_pi_team_status.add_argument("member")
+    p_pi_team_peek = pi_sub.add_parser("team_peek")
+    p_pi_team_peek.add_argument("session_id")
+    p_pi_team_peek.add_argument("member")
+    p_pi_team_peek.add_argument("question")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -423,6 +428,12 @@ def main() -> None:
             )
         elif args.pi_command == "team_status":
             sys.exit(cmd_internal_pi_team_status(args.session_id, args.member))
+        elif args.pi_command == "team_peek":
+            sys.exit(
+                cmd_internal_pi_team_peek(
+                    args.session_id, args.member, args.question
+                )
+            )
         elif args.pi_command == "take_reply":
             sys.exit(
                 cmd_internal_pi_take_reply(args.session_id, args.message_id)

@@ -385,6 +385,7 @@ def test_team_tools_by_role(verp: Verp) -> None:
     assert lead["tools"] == [
         "team_list",
         "team_status",
+        "team_peek",
         "team_send",
         "team_ask",
         "team_history",
@@ -990,3 +991,69 @@ def test_team_status(verp: Verp, tmp_path: Path) -> None:
     result = verp("_pi", "team_status", "--", "abc-1", "lead")
     assert "only available to team leads" in result.stderr
     assert verp("member", "status", "platform/nobody").returncode == 1
+
+
+def test_team_peek(verp: Verp, tmp_path: Path) -> None:
+    lead = _team_with_docs(verp)
+    sessions = tmp_path / "sessions"
+    (sessions / "x").mkdir(parents=True)
+    session_file = sessions / "x" / "1_abc-1.jsonl"
+    session_file.write_text("{}\n")
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    with _db(verp) as conn:
+        conn.execute(
+            "UPDATE members SET cwd = ? WHERE name = 'docs'", (str(docs_dir),)
+        )
+
+    # A pi that records how it was run and answers.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    record = tmp_path / "record.json"
+    fake_pi = bin_dir / "pi"
+    fake_pi.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "args = sys.argv[1:]\n"
+        "session_dir = args[args.index('--session-dir') + 1]\n"
+        f"json.dump({{'args': args, 'cwd': os.getcwd(),"
+        " 'session_dir_exists': os.path.isdir(session_dir)},"
+        f" open({str(record)!r}, 'w'))\n"
+        "if 'FAIL' in args[-1]:\n"
+        "    print('model exploded', file=sys.stderr); sys.exit(1)\n"
+        "print('It is blocked on the schema.')\n"
+    )
+    fake_pi.chmod(0o755)
+    env = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "PI_CODING_AGENT_SESSION_DIR": str(sessions),
+    }
+
+    def peek(*args: str) -> subprocess.CompletedProcess[str]:
+        return verp("_pi", "team_peek", "--", *args, extra_env=env)
+
+    result = peek(lead, "docs", "What's blocking you?")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "It is blocked on the schema."
+    run = json.loads(record.read_text())
+    args = run["args"]
+    assert args[args.index("--fork") + 1] == str(session_file)
+    assert args[args.index("--tools") + 1] == "read,grep,find,ls"
+    assert {"--print", "--no-extensions", "--no-skills"} <= set(args)
+    assert run["session_dir_exists"]
+    assert Path(run["cwd"]).resolve() == docs_dir.resolve()
+    prompt = args[-1]
+    assert "read-only copy of platform/docs's conversation" in prompt
+    assert "state: waiting_prompt" in prompt
+    assert prompt.endswith("What's blocking you?")
+    # The temporary session directory is gone afterwards.
+    session_dir = args[args.index("--session-dir") + 1]
+    assert not Path(session_dir).exists()
+
+    failed = peek(lead, "docs", "FAIL")
+    assert failed.returncode == 1
+    assert "the peek at platform/docs failed: model exploded" in failed.stderr
+    assert "empty" in peek(lead, "docs", " ").stderr
+    assert "only available to team leads" in peek("abc-1", "lead", "hi").stderr
+    session_file.unlink()
+    assert "no saved conversation yet" in peek(lead, "docs", "hi").stderr

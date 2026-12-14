@@ -143,7 +143,14 @@ export default function (pi: ExtensionAPI) {
 
   // Team tools are registered inactive. Each refresh activates the ones
   // verp lists for the session's role and deactivates the rest.
-  const teamToolNames = ["team_list", "team_status", "team_send", "team_ask", "team_history"];
+  const teamToolNames = [
+    "team_list",
+    "team_status",
+    "team_peek",
+    "team_send",
+    "team_ask",
+    "team_history",
+  ];
 
   function applyTeamTools() {
     const wanted = new Set(teamState?.tools ?? []);
@@ -671,6 +678,36 @@ export default function (pi: ExtensionAPI) {
       );
       if (result.code !== 0) {
         throw new Error(result.stderr.trim() || "verp _pi team_status failed");
+      }
+      return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
+    },
+  });
+
+  pi.registerTool({
+    name: "team_peek",
+    label: "Team peek",
+    description:
+      "Ask a question of a read-only copy of a member's conversation, without interrupting the member. The copy knows everything the member knew as of its last saved message, can read its files, and can't act. The member never sees the question or the answer. Works on stopped members too. It costs as much as one turn over the member's whole conversation.",
+    promptSnippet: "Ask a read-only copy of a member's conversation a question",
+    promptGuidelines: [
+      "Use team_peek for questions that need the member's understanding, like what's blocking it or how it approached something, when team_status isn't enough.",
+      "team_peek only answers questions. The member never learns what its copy said, so if the member should change course, tell it with team_send or team_ask.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+      question: Type.String({ description: "The question for the member's copy" }),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const result = await pi.exec(
+        "verp",
+        ["_pi", "team_peek", "--", sessionId(ctx), params.member, params.question],
+        { signal, timeout: 16 * 60_000 },
+      );
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_peek failed");
       }
       return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
     },

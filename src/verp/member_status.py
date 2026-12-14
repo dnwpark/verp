@@ -254,3 +254,93 @@ def cmd_member_status(address: str) -> int:
         err(str(e))
         return 1
     return 0
+
+
+_PEEK_TOOLS = "read,grep,find,ls"
+_PEEK_TIMEOUT = 15 * 60
+
+_PEEK_PREAMBLE = """\
+You are a read-only copy of {member}'s conversation, made so that its lead \
+{lead} can ask it a question. The real {member} keeps working and never sees \
+this exchange. You can read files in its workspace, but you can't change \
+anything, run commands or message anyone, so don't offer to. Answer from what \
+you know and what you can read. If the answer means {member} should change \
+course, say so plainly, and {lead} will tell it.
+
+{member}'s current status, as verp sees it:
+
+{status}
+
+{lead}'s question:
+
+{question}"""
+
+
+def team_peek(session_id: str, member: str, question: str) -> str:
+    """Answer `question` from a read-only fork of `member`'s session, for
+    the `team_peek` tool. Raises ValueError if it can't."""
+    import signal
+    import tempfile
+
+    lead = _session_lead(session_id, "team_peek")
+    target = _find_reachable(lead, member, all_members(include_archived=True))
+    addresses = _addresses()
+    address = addresses[target.id]
+    if not question.strip():
+        raise ValueError("the question is empty")
+    session = _session_file(target.session_id)
+    if session is None:
+        raise ValueError(f"{address} has no saved conversation yet")
+    if not Path(target.cwd).is_dir():
+        raise ValueError(
+            f"{address} works in {target.cwd}, which no longer exists"
+        )
+
+    prompt = _PEEK_PREAMBLE.format(
+        member=address,
+        lead=addresses[lead.id],
+        status=status_text(target, lead_id=lead.id),
+        question=question.strip(),
+    )
+    with tempfile.TemporaryDirectory(prefix="verp-peek-") as session_dir:
+        fork = subprocess.Popen(
+            [
+                "pi",
+                "--print",
+                "--fork",
+                str(session),
+                "--session-dir",
+                session_dir,
+                "--tools",
+                _PEEK_TOOLS,
+                "--no-extensions",
+                "--no-skills",
+                "--no-prompt-templates",
+                prompt,
+            ],
+            cwd=target.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+
+        # The lead's Esc kills this process; take the fork down with it.
+        def stop(signum: int, frame: object) -> None:
+            fork.kill()
+            raise SystemExit(1)
+
+        previous = signal.signal(signal.SIGTERM, stop)
+        try:
+            out, errors = fork.communicate(timeout=_PEEK_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            fork.kill()
+            fork.communicate()
+            raise ValueError(f"the peek at {address} took too long")
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+    if fork.returncode != 0:
+        detail = errors.strip().splitlines()[-1:] or ["no output"]
+        raise ValueError(f"the peek at {address} failed: {detail[0]}")
+    return out.strip() or f"{address}'s copy gave no answer."
