@@ -1,10 +1,12 @@
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from verp import focus, runner
-from verp.db import AgentInfo, AgentStatus
+from verp.db import AgentInfo, AgentStatus, TerminalInfo
 
 
 def _agent() -> AgentInfo:
@@ -40,33 +42,47 @@ def tmux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _stub_focus(monkeypatch: pytest.MonkeyPatch, tty: str) -> list[str]:
-    focused: list[str] = []
+    """Stub the TTY lookup, the focusers and the openers. Returns what
+    happened, eg. `focus /dev/ttys009 ghostty` or `open ghostty <command>`."""
+    events: list[str] = []
     monkeypatch.setattr(focus, "pid_to_tty", lambda pid: tty)
 
-    def focus_by_tty(tty: str, terminal: object = None) -> bool:
-        focused.append(tty)
+    def focus_by_tty(tty: str, terminal: TerminalInfo | None = None) -> bool:
+        events.append(f"focus {tty} {terminal.app if terminal else None}")
+        return True
+
+    def open_terminal(
+        command: list[str], terminal: TerminalInfo | None
+    ) -> bool:
+        if terminal is None:
+            return False
+        events.append(f"open {terminal.app} {' '.join(command)}")
         return True
 
     monkeypatch.setattr(focus, "focus_by_tty", focus_by_tty)
-    return focused
+    monkeypatch.setattr(focus, "open_terminal", open_terminal)
+    return events
 
 
 def test_focus_agent_outside_tmux(
     tmux: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    focused = _stub_focus(monkeypatch, "/dev/ttys001")
+    events = _stub_focus(monkeypatch, "/dev/ttys001")
     assert runner.focus_agent(_agent()) is None
-    assert focused == ["/dev/ttys001"]
+    assert events == ["focus /dev/ttys001 None"]
 
 
 def test_focus_agent_in_tmux_with_a_terminal(
     tmux: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmux / "clients").write_text("100 /dev/ttys008\n300 /dev/ttys009\n")
-    focused = _stub_focus(monkeypatch, "/dev/ttys005")
+    (tmux / "clients").write_text(
+        "100 /dev/ttys008 xterm-256color\n300 /dev/ttys009 xterm-ghostty\n"
+    )
+    events = _stub_focus(monkeypatch, "/dev/ttys005")
     assert runner.focus_agent(_agent()) is None
-    # The most recently active terminal is focused, on the member's window.
-    assert focused == ["/dev/ttys009"]
+    # The most recently active terminal is focused, on the member's window,
+    # and tmux's terminfo name says which terminal app it is.
+    assert events == ["focus /dev/ttys009 ghostty"]
     calls = (tmux / "tmux.log").read_text().splitlines()
     assert "-L verp select-window -t verp-platform:2" in calls
 
@@ -74,11 +90,18 @@ def test_focus_agent_in_tmux_with_a_terminal(
 def test_focus_agent_in_tmux_without_a_terminal(
     tmux: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    focused = _stub_focus(monkeypatch, "/dev/ttys005")
+    events = _stub_focus(monkeypatch, "/dev/ttys005")
     assert runner.focus_agent(_agent()) == (
         "not open in a terminal: tmux -L verp attach -t verp-platform:2"
     )
-    assert focused == []
+    assert events == []
+
+    # With a terminal app that verp can open windows in, it opens one.
+    ghostty = TerminalInfo(app="ghostty", data={})
+    assert runner.focus_agent(_agent(), opener=ghostty) is None
+    assert len(events) == 1
+    assert events[0].startswith("open ghostty env -u TMUX ")
+    assert events[0].endswith(" -L verp attach -t verp-platform:2")
 
 
 def test_tmux_focuser_switches_window(
@@ -102,3 +125,26 @@ def test_tmux_focuser_switches_window(
         "select-pane -t %7",
     ]
     assert not TmuxFocuser().focus("/dev/ttys999")
+
+
+def test_ghostty_spawner(monkeypatch: pytest.MonkeyPatch) -> None:
+    from verp.focus._spawners._ghostty import GhosttySpawner
+
+    calls: list[list[str]] = []
+
+    def run(
+        argv: list[str], **kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert not GhosttySpawner(TerminalInfo(app="kitty", data={})).available()
+    spawner = GhosttySpawner(TerminalInfo(app="ghostty", data={}))
+    assert spawner.available()
+    assert spawner.open(["tmux", "attach", "-t", "a b"])
+    assert calls[0][0] == "osascript"
+    assert "new window with configuration" in calls[0][2]
+    # The command is one shell-quoted argument.
+    assert calls[0][3] == "tmux attach -t 'a b'"

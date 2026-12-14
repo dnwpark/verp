@@ -10,7 +10,14 @@ import sys
 import time
 from pathlib import Path
 
-from verp.db import AgentInfo, MemberInfo, TeamInfo, all_members, all_teams
+from verp.db import (
+    AgentInfo,
+    MemberInfo,
+    TeamInfo,
+    TerminalInfo,
+    all_members,
+    all_teams,
+)
 from verp.teams import (
     _addresses,
     _find_reachable,
@@ -183,34 +190,61 @@ def _tmux_window_for_tty(tty: str) -> str | None:
     return None
 
 
-def _attached_client(session: str) -> str | None:
-    """The TTY of the most recently active terminal attached to `session`."""
+# tmux knows each attached terminal by its terminfo name, which some
+# terminals set to their own.
+_TERMNAME_APPS = {"xterm-ghostty": "ghostty", "xterm-kitty": "kitty"}
+
+
+def _attached_client(session: str) -> tuple[str, TerminalInfo | None] | None:
+    """The TTY of the most recently active terminal attached to `session`,
+    and which terminal app it is, if tmux can tell."""
     result = _tmux(
         "list-clients",
         "-t",
         f"={session}",
         "-F",
-        "#{client_activity} #{client_tty}",
+        "#{client_activity} #{client_tty} #{client_termname}",
     )
     if result.returncode != 0:
         return None
-    clients = [
-        line.split(" ", 1) for line in result.stdout.splitlines() if " " in line
-    ]
+    clients = [line.split(" ") for line in result.stdout.splitlines()]
+    clients = [c for c in clients if len(c) >= 2]
     if not clients:
         return None
-    return max(clients, key=lambda c: int(c[0]) if c[0].isdigit() else 0)[1]
+    latest = max(clients, key=lambda c: int(c[0]) if c[0].isdigit() else 0)
+    app = _TERMNAME_APPS.get(latest[2]) if len(latest) > 2 else None
+    return latest[1], None if app is None else TerminalInfo(app=app, data={})
 
 
-def focus_agent(agent: AgentInfo) -> str | None:
+def _attach_argv(window: str) -> list[str]:
+    """The attach command for a new terminal window, which may not have the
+    user's PATH, and may be opened from inside tmux."""
+    tmux = shutil.which("tmux") or "tmux"
+    return [
+        "env",
+        "-u",
+        "TMUX",
+        tmux,
+        "-L",
+        TMUX_SERVER,
+        "attach",
+        "-t",
+        window,
+    ]
+
+
+def focus_agent(
+    agent: AgentInfo, opener: TerminalInfo | None = None
+) -> str | None:
     """Bring forward the terminal showing `agent`. Returns why it couldn't,
     for the user, eg. the command to attach to its tmux window.
 
     An agent in verp's tmux has a pane's TTY, which no terminal focuser
     knows. Its window is selected instead, and the terminal attached to its
-    session is focused.
+    session is focused. If none is attached, a new window of `opener`, the
+    caller's terminal app, is opened on it where verp knows how.
     """
-    from verp.focus import focus_by_tty, pid_to_tty
+    from verp.focus import focus_by_tty, open_terminal, pid_to_tty
 
     if agent.verp_pid is None:
         return "the agent has no verp process recorded"
@@ -224,9 +258,11 @@ def focus_agent(agent: AgentInfo) -> str | None:
         return "couldn't focus the agent's terminal"
     client = _attached_client(window.split(":", 1)[0])
     if client is None:
+        if open_terminal(_attach_argv(window), opener):
+            return None
         return f"not open in a terminal: {attach_command(window)}"
     _tmux("select-window", "-t", window)
-    if focus_by_tty(client):
+    if focus_by_tty(client[0], terminal=client[1]):
         return None
     return f"couldn't focus the terminal attached to {window}"
 

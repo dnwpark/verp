@@ -929,13 +929,14 @@ def cmd_agent_clear(fragment: str) -> int:
 
 
 def cmd_agent_focus(fragment: str) -> int:
+    from verp.db import _terminal_info
     from verp.runner import focus_agent
 
     agent = find_one_agent(fragment)
     if isinstance(agent, str):
         err(agent)
         return 1
-    problem = focus_agent(agent)
+    problem = focus_agent(agent, opener=_terminal_info())
     if problem is not None:
         err(problem)
         return 1
