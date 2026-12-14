@@ -105,7 +105,12 @@ export default function (pi: ExtensionAPI) {
           customType?: string;
           details?: { membership?: string | null };
         };
-        if (entry.type === "custom_message" && entry.customType === "verp-team-notice") {
+        // A handoff's opening message says who the member is, so it counts
+        // as an announcement too.
+        if (
+          entry.type === "custom_message" &&
+          (entry.customType === "verp-team-notice" || entry.customType === "verp-handoff")
+        ) {
           announced = entry.details?.membership ?? null;
           break;
         }
@@ -163,6 +168,7 @@ export default function (pi: ExtensionAPI) {
     "team_create_subteam",
     "team_retire",
     "team_compact",
+    "team_handoff",
   ];
 
   function applyTeamTools() {
@@ -355,6 +361,40 @@ export default function (pi: ExtensionAPI) {
     return box;
   });
 
+  // A lead's team_handoff moves this member to a fresh session, which
+  // starts from this text.
+  let pendingHandoff: string | null = null;
+
+  pi.registerCommand("verp-handoff", {
+    description: "Internal: move this team member to a fresh session for a handoff",
+    handler: async (_args, ctx) => {
+      const text = pendingHandoff;
+      pendingHandoff = null;
+      if (!text) {
+        ctx.ui.notify("no handoff is pending", "warning");
+        return;
+      }
+      const membership = membershipKey(teamState);
+      await ctx.newSession({
+        parentSession: ctx.sessionManager.getSessionFile(),
+        withSession: async (next) => {
+          await next.sendMessage(
+            { customType: "verp-handoff", content: text, display: true, details: { membership } },
+            { triggerTurn: false },
+          );
+        },
+      });
+    },
+  });
+
+  pi.registerMessageRenderer("verp-handoff", (message, { expanded, outputPad }, theme) => {
+    const text = String(message.content);
+    const shown = expanded ? text : text.split("\n")[0];
+    const box = new Box(outputPad, 1, (t) => theme.bg("customMessageBg", t));
+    box.addChild(new Text(theme.fg("accent", "handoff") + `\n${shown}`, 0, 0));
+    return box;
+  });
+
   // A lead's team_compact: compact this session if it's idle, and answer
   // once compaction finishes or fails.
   function handleRequest(
@@ -362,19 +402,27 @@ export default function (pi: ExtensionAPI) {
     line: string,
     answer: (result: Record<string, unknown>) => void,
   ) {
-    let request: { compact?: string };
+    let request: { compact?: string; handoff?: string };
     try {
       request = JSON.parse(line);
     } catch {
       answer({ error: "unreadable request" });
       return;
     }
-    if (request.compact === undefined) {
+    if (request.compact === undefined && request.handoff === undefined) {
       answer({ error: "unknown request" });
       return;
     }
     if (!ctx.isIdle() || compacting) {
       answer({ error: "busy" });
+      return;
+    }
+    if (request.handoff !== undefined) {
+      // Only commands can start a new session, so this goes through
+      // /verp-handoff.
+      pendingHandoff = request.handoff;
+      pi.sendUserMessage("/verp-handoff", { expandPromptTemplates: true });
+      answer({ ok: true });
       return;
     }
     ctx.compact({
@@ -1066,6 +1114,43 @@ export default function (pi: ExtensionAPI) {
       );
       if (result.code !== 0) {
         throw new Error(result.stderr.trim() || "verp _pi team_spawn failed");
+      }
+      return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
+    },
+  });
+
+  pi.registerTool({
+    name: "team_handoff",
+    label: "Team handoff",
+    description:
+      "Move one of your members to a fresh session when its context is full or cluttered. The member first writes a handoff summary, then continues as the same member in a new session that starts from that summary plus your brief, or its open tasks if you give none. Optionally send it a message to carry on, like team_send. The member must be running and not working on your message. Waits until the handoff is done.",
+    promptSnippet: "Move a team member to a fresh session with a handoff summary",
+    promptGuidelines: [
+      "Prefer team_compact while a member's context is merely getting full. Use team_handoff when it's full again after compacting, or cluttered with work that no longer matters.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+      brief: Type.Optional(
+        Type.String({ description: "What the new session should work on, instead of its open tasks" }),
+      ),
+      message: Type.Optional(
+        Type.String({ description: "A message to send once the new session runs" }),
+      ),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const flags: string[] = [];
+      if (params.brief) flags.push("--brief", params.brief);
+      if (params.message) flags.push("--message", params.message);
+      const result = await pi.exec(
+        "verp",
+        ["_pi", "team_handoff", ...flags, "--", sessionId(ctx), params.member],
+        { signal, timeout: 12 * 60_000 },
+      );
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_handoff failed");
       }
       return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
     },
