@@ -84,3 +84,21 @@ def focus_by_tty(tty: str, terminal: "TerminalInfo | None" = None) -> bool:
             continue
 
     return False
+
+
+def open_terminal(command: list[str], terminal: "TerminalInfo | None") -> bool:
+    """Open a new window of `terminal` running `command`. Returns False if
+    there's no way to do that for this terminal."""
+    from verp.focus._base import TerminalSpawner
+    from verp.focus._spawners._ghostty import GhosttySpawner
+
+    spawners: list[TerminalSpawner] = [GhosttySpawner(terminal=terminal)]
+    for spawner in spawners:
+        if not spawner.available():
+            continue
+        try:
+            if spawner.open(command):
+                return True
+        except Exception:
+            continue
+    return False

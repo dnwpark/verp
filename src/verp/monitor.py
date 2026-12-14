@@ -721,7 +721,9 @@ class AgentMonitor:
         agent = selected.agent if isinstance(selected, MemberRow) else selected
         if agent is None:
             return
-        problem = focus_agent(agent)
+        from verp.db import _terminal_info
+
+        problem = focus_agent(agent, opener=_terminal_info())
         if problem is not None:
             self._show(problem)
 
