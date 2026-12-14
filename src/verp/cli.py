@@ -56,6 +56,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_compact,
     cmd_internal_pi_team_retire,
     cmd_internal_pi_team_create_subteam,
     cmd_internal_pi_team_spawn,
@@ -340,6 +341,10 @@ def main() -> None:
     p_pi_team_retire = pi_sub.add_parser("team_retire")
     p_pi_team_retire.add_argument("session_id")
     p_pi_team_retire.add_argument("member")
+    p_pi_team_compact = pi_sub.add_parser("team_compact")
+    p_pi_team_compact.add_argument("session_id")
+    p_pi_team_compact.add_argument("member")
+    p_pi_team_compact.add_argument("--focus")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -565,6 +570,12 @@ def main() -> None:
             )
         elif args.pi_command == "team_retire":
             sys.exit(cmd_internal_pi_team_retire(args.session_id, args.member))
+        elif args.pi_command == "team_compact":
+            sys.exit(
+                cmd_internal_pi_team_compact(
+                    args.session_id, args.member, args.focus
+                )
+            )
         elif args.pi_command == "take_reply":
             sys.exit(
                 cmd_internal_pi_take_reply(args.session_id, args.message_id)

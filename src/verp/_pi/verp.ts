@@ -162,6 +162,7 @@ export default function (pi: ExtensionAPI) {
     "team_spawn",
     "team_create_subteam",
     "team_retire",
+    "team_compact",
   ];
 
   function applyTeamTools() {
@@ -354,13 +355,57 @@ export default function (pi: ExtensionAPI) {
     return box;
   });
 
+  // A lead's team_compact: compact this session if it's idle, and answer
+  // once compaction finishes or fails.
+  function handleRequest(
+    ctx: ExtensionContext,
+    line: string,
+    answer: (result: Record<string, unknown>) => void,
+  ) {
+    let request: { compact?: string };
+    try {
+      request = JSON.parse(line);
+    } catch {
+      answer({ error: "unreadable request" });
+      return;
+    }
+    if (request.compact === undefined) {
+      answer({ error: "unknown request" });
+      return;
+    }
+    if (!ctx.isIdle() || compacting) {
+      answer({ error: "busy" });
+      return;
+    }
+    ctx.compact({
+      customInstructions: request.compact || undefined,
+      onComplete: (result) =>
+        answer({
+          tokensBefore: result.tokensBefore,
+          tokensAfter: result.estimatedTokensAfter ?? null,
+        }),
+      onError: (error) => answer({ error: error.message }),
+    });
+  }
+
   function listen(ctx: ExtensionContext, starting = false) {
     if (socketPath) {
       try {
         unlinkSync(socketPath);
       } catch {}
+      // verp writes one line: `check` after a change, or a JSON request
+      // that's answered on the same connection.
       server = createServer((socket) => {
-        socket.on("data", () => {
+        let received = "";
+        socket.on("data", (chunk) => {
+          received += chunk.toString();
+          const newline = received.indexOf("\n");
+          if (newline < 0) return;
+          const line = received.slice(0, newline).trim();
+          if (line.startsWith("{")) {
+            handleRequest(ctx, line, (answer) => socket.end(`${JSON.stringify(answer)}\n`));
+            return;
+          }
           for (const wake of replyWaiters) wake();
           void refreshTeam(ctx).then(() => deliver(ctx));
           socket.end();
@@ -478,6 +523,16 @@ export default function (pi: ExtensionAPI) {
     compacting = true;
     const id = sessionId(ctx);
     if (id) hook("hook_compact_start", id, ctx.cwd);
+  });
+
+  // A failed or cancelled compaction would otherwise leave the agent
+  // showing `compacting`.
+  pi.on("session_compact_failed", async (event, ctx) => {
+    compacting = false;
+    const id = sessionId(ctx);
+    const reason = event.reason === "manual" ? "manual" : "threshold";
+    if (id) hook("hook_compact_end", ...contextFlags(ctx), id, ctx.cwd, reason);
+    await deliver(ctx);
   });
 
   pi.on("session_compact", async (event, ctx) => {
@@ -1011,6 +1066,38 @@ export default function (pi: ExtensionAPI) {
       );
       if (result.code !== 0) {
         throw new Error(result.stderr.trim() || "verp _pi team_spawn failed");
+      }
+      return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
+    },
+  });
+
+  pi.registerTool({
+    name: "team_compact",
+    label: "Team compact",
+    description:
+      "Compact one of your members' conversation, summarizing older parts to free context, optionally with what to focus the summary on. The member must be idle. Waits until compaction finishes.",
+    promptSnippet: "Compact a team member's conversation",
+    promptGuidelines: [
+      "Compact a member when team_status shows its context getting full and it's between pieces of work. Say what to keep in focus, eg. its task and open decisions.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      member: Type.String({
+        description: "The member's name, eg. docs, or its address, eg. platform/docs",
+      }),
+      focus: Type.Optional(
+        Type.String({ description: "What the summary should focus on" }),
+      ),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const flags = params.focus ? ["--focus", params.focus] : [];
+      const result = await pi.exec(
+        "verp",
+        ["_pi", "team_compact", ...flags, "--", sessionId(ctx), params.member],
+        { signal, timeout: 10 * 60_000 },
+      );
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_compact failed");
       }
       return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
     },

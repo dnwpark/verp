@@ -23,6 +23,7 @@ from verp.teams import (
     _find_reachable,
     _new_member_error,
     _session_lead,
+    ask_agent,
     running_agent,
     send_message,
     team_paths,
@@ -427,4 +428,38 @@ def team_retire(session_id: str, member: str) -> str:
     if open_tasks:
         ids = ", ".join(f"#{t.id}" for t in open_tasks)
         result += f" It still has open tasks {ids}. Reassign or close them."
+    return result
+
+
+_COMPACT_TIMEOUT = 9 * 60
+
+
+def team_compact(session_id: str, member: str, focus: str | None) -> str:
+    """Compact a member's conversation, waiting until it's done."""
+    from verp.member_status import _tokens
+
+    lead = _session_lead(session_id, "team_compact")
+    target = _find_reachable(lead, member, all_members())
+    address = _addresses()[target.id]
+    agent = running_agent(target)
+    if agent is None:
+        raise ValueError(f"{address} is stopped")
+    answer = ask_agent(agent, {"compact": focus or ""}, _COMPACT_TIMEOUT)
+    error = answer.get("error")
+    if error == "busy":
+        raise ValueError(
+            f"{address} is busy. Compact it once team_status shows it idle."
+        )
+    if error:
+        raise ValueError(f"compacting {address} failed: {error}")
+    before = answer.get("tokensBefore")
+    after = answer.get("tokensAfter")
+    result = f"Compacted {address}."
+    if isinstance(before, int):
+        result += f" Its context was {_tokens(before)} tokens"
+        result += (
+            f", and is about {_tokens(after)} now."
+            if isinstance(after, int)
+            else "."
+        )
     return result

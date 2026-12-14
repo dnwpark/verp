@@ -401,6 +401,7 @@ def test_team_tools_by_role(verp: Verp) -> None:
         "team_spawn",
         "team_create_subteam",
         "team_retire",
+        "team_compact",
     ]
     _start(verp, "abc-1")
     assert (
@@ -1718,3 +1719,73 @@ def test_team_delete(verp: Verp, tmp_path: Path) -> None:
     assert not (work / "platform" / "docs").exists()
     assert not (work / "platform" / "ua").exists()
     assert verp("team", "delete", "nope").returncode == 1
+
+
+def test_team_compact(verp: Verp) -> None:
+    import socket
+    import threading
+
+    from verp.paths import agent_socket_path
+
+    lead = _team_with_docs(verp)
+    # A live process stands in for docs' verp, so docs counts as running.
+    stand_in = subprocess.Popen(["sleep", "60"])
+    pid = stand_in.pid
+    path = agent_socket_path(pid)
+    path.unlink(missing_ok=True)
+    with _db(verp) as conn:
+        conn.execute(
+            "UPDATE agents SET verp_pid = ? WHERE session_id = 'abc-1'", (pid,)
+        )
+    answers = [
+        {"tokensBefore": 120_000, "tokensAfter": 15_000},
+        {"error": "busy"},
+        {"error": "Nothing to compact"},
+    ]
+    requests: list[dict[str, str]] = []
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(path))
+    server.listen()
+
+    def serve() -> None:
+        for answer in answers:
+            conn, _ = server.accept()
+            with conn:
+                requests.append(json.loads(conn.makefile().readline()))
+                conn.sendall((json.dumps(answer) + "\n").encode())
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        env: dict[str, str] = {}
+        result = verp(
+            "_pi",
+            "team_compact",
+            "--focus",
+            "the docs task",
+            "--",
+            lead,
+            "docs",
+            extra_env=env,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == (
+            "Compacted platform/docs. Its context was 120k tokens, and is about"
+            " 15k now."
+        )
+        busy = verp("_pi", "team_compact", "--", lead, "docs", extra_env=env)
+        assert busy.returncode == 1 and "platform/docs is busy" in busy.stderr
+        failed = verp("_pi", "team_compact", "--", lead, "docs", extra_env=env)
+        assert (
+            "compacting platform/docs failed: Nothing to compact"
+            in failed.stderr
+        )
+        assert requests == [
+            {"compact": "the docs task"},
+            {"compact": ""},
+            {"compact": ""},
+        ]
+    finally:
+        server.close()
+        path.unlink(missing_ok=True)
+        stand_in.kill()
