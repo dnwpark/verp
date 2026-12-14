@@ -34,11 +34,13 @@ from verp.db import (
     MemberRole,
     MessageKind,
     RunSource,
+    TaskInfo,
     TeamInfo,
     TerminalInfo,
     all_members,
     all_teams,
     get_all_agents,
+    open_tasks,
     outstanding_messages,
     remove_agent,
     set_agent_status_by_session,
@@ -154,17 +156,34 @@ class MemberRow:
     member: MemberInfo
     agent: AgentInfo | None
     depth: int
+    # The member's open tasks, as their external issue IDs or `#<id>`.
+    tasks: str = ""
+
+
+@dataclass
+class TaskRow:
+    task: TaskInfo
+    assignee: str | None
+    depth: int
+
+
+def _task_label(task: TaskInfo) -> str:
+    return task.external_ref or f"#{task.id}"
 
 
 def team_tree_rows(
     teams: list[TeamInfo],
     members: list[MemberInfo],
     agents: list[AgentInfo],
-) -> list[TeamRow | MemberRow]:
+    tasks: list[TaskInfo] | None = None,
+    show_tasks: bool = False,
+) -> list[TeamRow | MemberRow | TaskRow]:
     """Teams view rows: each team, then its members (lead first, archived
-    last), then its subteams."""
+    last), then its open tasks if `show_tasks`, then its subteams."""
     by_session = {a.session_id: a for a in agents}
-    rows: list[TeamRow | MemberRow] = []
+    tasks = tasks or []
+    names = {m.id: m.name for m in members}
+    rows: list[TeamRow | MemberRow | TaskRow] = []
 
     def add(team: TeamInfo, depth: int) -> None:
         rows.append(TeamRow(team, depth))
@@ -176,9 +195,26 @@ def team_tree_rows(
                 m.name,
             ),
         ):
-            rows.append(
-                MemberRow(member, by_session.get(member.session_id), depth + 1)
+            labels = ", ".join(
+                _task_label(t)
+                for t in tasks
+                if t.assignee_member_id == member.id
+                and member.archived_at is None
             )
+            rows.append(
+                MemberRow(
+                    member, by_session.get(member.session_id), depth + 1, labels
+                )
+            )
+        if show_tasks:
+            for task in tasks:
+                if task.team_id == team.id:
+                    assignee = (
+                        None
+                        if task.assignee_member_id is None
+                        else names.get(task.assignee_member_id, "someone")
+                    )
+                    rows.append(TaskRow(task, assignee, depth + 1))
         for child in sorted(
             (t for t in teams if t.parent_team_id == team.id),
             key=lambda t: t.name,
@@ -198,9 +234,10 @@ class AgentMonitor:
         self._member_addresses: dict[str, str] = {}
         # Who each lead's outstanding asks went to, by the lead's session.
         self._waiting_on: dict[str, list[str]] = {}
-        self._team_rows: list[TeamRow | MemberRow] = []
+        self._team_rows: list[TeamRow | MemberRow | TaskRow] = []
         self._view = "agents"
         self._show_archived = False
+        self._show_tasks = False
         self._selected: int | None = None
         # The agent being attached via `a`, while its prompt is open.
         self._attaching: AgentInfo | None = None
@@ -343,6 +380,17 @@ class AgentMonitor:
 
         source_w = max((len(source(r)) for r in member_rows), default=0)
 
+        def age_from(r: MemberRow) -> int | None:
+            if r.member.archived_at is not None:
+                return r.member.archived_at
+            return None if r.agent is None else r.agent.updated_at
+
+        def age(r: MemberRow) -> str:
+            started = age_from(r)
+            return "" if started is None else format_age(started)
+
+        age_w = max((len(age(r)) for r in member_rows), default=0)
+
         index = 0
         for r in self._team_rows:
             if isinstance(r, TeamRow):
@@ -350,6 +398,19 @@ class AgentMonitor:
                 result.append(("bold", f"  {indent}{r.team.name}/"))
                 if r.depth == 0:
                     result.append(("fg:grey", f"  {r.team.root_dir}"))
+                result.append(("", "\n"))
+                continue
+            if isinstance(r, TaskRow):
+                indent = "  " * r.depth
+                assignee = (
+                    f"→ {r.assignee}"
+                    if r.assignee is not None
+                    else "unassigned"
+                )
+                parts = [f"#{r.task.id} {r.task.title}", assignee]
+                if r.task.external_ref:
+                    parts.append(r.task.external_ref)
+                result.append(("fg:grey", f"  {indent}  " + "  ".join(parts)))
                 result.append(("", "\n"))
                 continue
 
@@ -380,28 +441,25 @@ class AgentMonitor:
                 if stopped or r.agent is None
                 else _STATUS_STYLE.get(r.agent.status, "")
             )
-            result.append((row + status_style, status_str, handler))
-            age_from = (
-                r.member.archived_at
-                if archived
-                else None if r.agent is None else r.agent.updated_at
+            # The rest of the row is columns padded to line up, with empty
+            # trailing ones left off.
+            label = source(r)
+            source_style = (
+                _SOURCE_STYLE.get(r.agent.run_source, "")
+                if label and r.agent is not None
+                else ""
             )
-            if age_from is not None:
-                result.append(
-                    (row, " " * (status_w - len(status_str) + 2), handler)
-                )
-                if source_w:
-                    label = source(r)
-                    style = (
-                        _SOURCE_STYLE.get(r.agent.run_source, "")
-                        if label and r.agent is not None
-                        else ""
-                    )
-                    result.append((row + style, label, handler))
-                    result.append(
-                        (row, " " * (source_w - len(label) + 2), handler)
-                    )
-                result.append((row + "fg:grey", format_age(age_from), handler))
+            cells = [(status_str, status_w, status_style)]
+            if source_w:
+                cells.append((label, source_w, source_style))
+            cells.append((age(r), age_w, "fg:grey"))
+            cells.append((r.tasks, 0, "fg:ansicyan"))
+            while cells and not cells[-1][0]:
+                cells.pop()
+            for i, (text, width, style) in enumerate(cells):
+                result.append((row + style, text, handler))
+                if i < len(cells) - 1:
+                    result.append((row, " " * (width - len(text) + 2), handler))
             result.append(("", "\n"))
         return result
 
@@ -430,7 +488,8 @@ class AgentMonitor:
             return [("class:status-bar", f"  {self._message}")]
         if self._view == "teams":
             archived = "hide" if self._show_archived else "show"
-            keys = f"  Tab agents   ↑↓ navigate   Enter focus   i history   A {archived} archived   q quit"
+            tasks = "hide" if self._show_tasks else "show"
+            keys = f"  Tab agents   ↑↓ navigate   Enter focus   i history   T {tasks} tasks   A {archived} archived   q quit"
         else:
             keys = "  Tab teams   ↑↓ navigate   Enter focus   a attach   p pause/unpause   P pin/unpin   Del clear   q quit"
         return [("class:status-bar", keys)]
@@ -476,6 +535,11 @@ class AgentMonitor:
         @kb.add("a", filter=browsing)
         def _attach(event: KeyPressEvent) -> None:
             self._open_attach()
+
+        @kb.add("T", filter=browsing)
+        def _tasks(event: KeyPressEvent) -> None:
+            if self._view == "teams":
+                self._show_tasks = not self._show_tasks
 
         @kb.add("A", filter=browsing)
         def _archived(event: KeyPressEvent) -> None:
@@ -662,7 +726,9 @@ class AgentMonitor:
                     f"{paths[receiver.team_id]}/{receiver.name}"
                 )
             self._waiting_on = waiting_on
-            self._team_rows = team_tree_rows(teams, members, agents)
+            self._team_rows = team_tree_rows(
+                teams, members, agents, open_tasks(), self._show_tasks
+            )
             if (
                 self._message is not None
                 and time.monotonic() > self._message_until
