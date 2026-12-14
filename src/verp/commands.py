@@ -929,20 +929,14 @@ def cmd_agent_clear(fragment: str) -> int:
 
 
 def cmd_agent_focus(fragment: str) -> int:
-    from verp.focus import focus_by_tty, pid_to_tty
+    from verp.runner import focus_agent
 
     agent = find_one_agent(fragment)
     if isinstance(agent, str):
         err(agent)
         return 1
-    if agent.verp_pid is None:
-        err("agent has no verp PID recorded")
-        return 1
-    tty = pid_to_tty(agent.verp_pid)
-    if tty is None:
-        err("could not determine TTY for agent")
-        return 1
-    if not focus_by_tty(tty):
-        err("could not focus terminal")
+    problem = focus_agent(agent)
+    if problem is not None:
+        err(problem)
         return 1
     return 0

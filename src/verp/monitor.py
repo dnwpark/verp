@@ -47,7 +47,7 @@ from verp.db import (
     toggle_agent_pin,
 )
 from verp.focus import focus_by_tty, pid_to_tty
-from verp.runner import attach_command, start_in_tmux
+from verp.runner import attach_command, focus_agent, start_in_tmux
 from verp.teams import history_text, join_team, team_paths
 
 _LOCK_FILE = DATA_DIR / "monitor.pid"
@@ -718,11 +718,11 @@ class AgentMonitor:
             return
         selected = selectable[self._selected]
         agent = selected.agent if isinstance(selected, MemberRow) else selected
-        if agent is None or agent.verp_pid is None:
+        if agent is None:
             return
-        tty = pid_to_tty(agent.verp_pid)
-        if tty:
-            focus_by_tty(tty, terminal=agent.terminal)
+        problem = focus_agent(agent)
+        if problem is not None:
+            self._show(problem)
 
     async def _refresh_loop(self) -> None:
         while True:

@@ -166,3 +166,65 @@ def team_stop(session_id: str, member: str) -> str:
         f"Stopped {address}. If it was working on your message, its reply"
         " says it was interrupted."
     )
+
+
+def _tmux_window_for_tty(tty: str) -> str | None:
+    """The verp tmux window whose pane has `tty`, eg. `verp-platform:2`."""
+    result = _tmux(
+        "list-panes", "-a", "-F", "#{pane_tty} #{session_name}:#{window_index}"
+    )
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        pane_tty, _, window = line.partition(" ")
+        if pane_tty == tty:
+            return window
+    return None
+
+
+def _attached_client(session: str) -> str | None:
+    """The TTY of the most recently active terminal attached to `session`."""
+    result = _tmux(
+        "list-clients",
+        "-t",
+        f"={session}",
+        "-F",
+        "#{client_activity} #{client_tty}",
+    )
+    if result.returncode != 0:
+        return None
+    clients = [
+        line.split(" ", 1) for line in result.stdout.splitlines() if " " in line
+    ]
+    if not clients:
+        return None
+    return max(clients, key=lambda c: int(c[0]) if c[0].isdigit() else 0)[1]
+
+
+def focus_agent(agent: AgentInfo) -> str | None:
+    """Bring forward the terminal showing `agent`. Returns why it couldn't,
+    for the user, eg. the command to attach to its tmux window.
+
+    An agent in verp's tmux has a pane's TTY, which no terminal focuser
+    knows. Its window is selected instead, and the terminal attached to its
+    session is focused.
+    """
+    from verp.focus import focus_by_tty, pid_to_tty
+
+    if agent.verp_pid is None:
+        return "the agent has no verp process recorded"
+    tty = pid_to_tty(agent.verp_pid)
+    if tty is None:
+        return "couldn't find the agent's terminal"
+    window = _tmux_window_for_tty(tty)
+    if window is None:
+        if focus_by_tty(tty, terminal=agent.terminal):
+            return None
+        return "couldn't focus the agent's terminal"
+    client = _attached_client(window.split(":", 1)[0])
+    if client is None:
+        return f"not open in a terminal: {attach_command(window)}"
+    _tmux("select-window", "-t", window)
+    if focus_by_tty(client):
+        return None
+    return f"couldn't focus the terminal attached to {window}"
