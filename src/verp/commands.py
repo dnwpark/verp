@@ -736,7 +736,9 @@ def _sync_repo(repo: str, rp: Path) -> int:
 def _sync_repo_locked(repo: str, rp: Path, started: float) -> int:
     # Another verp command may have fetched while this one waited for the
     # lock. Fetching a large repo again right away costs a full round of
-    # negotiation with the remote for nothing.
+    # negotiation with the remote for nothing. Skipping is safe because the
+    # marker is only touched under the lock, so that fetch and the reset
+    # after it have finished by the time this command holds the lock.
     if fetched_since(rp, started):
         print("  fetched by another verp command just now")
     else:
