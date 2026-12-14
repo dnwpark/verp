@@ -1,5 +1,6 @@
 import json
 import sys
+from collections.abc import Callable
 
 from verp.agent import AgentKind
 from verp.db import (
@@ -247,6 +248,48 @@ def cmd_internal_pi_team_peek(
     return 0
 
 
+def _task_command(run: "Callable[[], str]") -> int:
+    try:
+        print(run())
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_internal_pi_task_add(
+    session_id: str,
+    title: str,
+    body: str,
+    external_ref: str | None,
+    external_url: str | None,
+) -> int:
+    from verp import tasks
+
+    return _task_command(
+        lambda: "Added task #%d."
+        % tasks.task_add(session_id, title, body, external_ref, external_url)
+    )
+
+
+def cmd_internal_pi_task_list(session_id: str, include_closed: bool) -> int:
+    from verp import tasks
+
+    return _task_command(lambda: tasks.task_list(session_id, include_closed))
+
+
+def cmd_internal_pi_task_close(session_id: str, task_id: int) -> int:
+    from verp import tasks
+
+    return _task_command(lambda: tasks.task_close(session_id, task_id))
+
+
+def cmd_internal_pi_task_get(session_id: str) -> int:
+    from verp import tasks
+
+    return _task_command(lambda: tasks.task_get(session_id))
+
+
 def cmd_internal_pi_take_reply(session_id: str, message_id: int) -> int:
     from verp.teams import take_ask_reply
 
@@ -304,6 +347,10 @@ __all__ = [
     "cmd_internal_pi_team_list",
     "cmd_internal_pi_team_send",
     "cmd_internal_pi_take_reply",
+    "cmd_internal_pi_task_add",
+    "cmd_internal_pi_task_list",
+    "cmd_internal_pi_task_close",
+    "cmd_internal_pi_task_get",
     "cmd_internal_pi_team_peek",
     "cmd_internal_pi_team_status",
     "cmd_internal_pi_team_history",

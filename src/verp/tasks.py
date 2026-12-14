@@ -1,0 +1,107 @@
+"""Team tasks: what the work is and who's doing it. A task is open or
+closed; trackers like Linear hold everything else."""
+
+from verp.db import (
+    MemberInfo,
+    TaskInfo,
+    add_task,
+    all_members,
+    assigned_tasks,
+    close_task,
+    team_tasks,
+)
+from verp.teams import _addresses, _session_lead
+from verp.time import now_ms
+
+
+def _external(task: TaskInfo) -> str:
+    return " ".join(p for p in (task.external_ref, task.external_url) if p)
+
+
+def _task_line(task: TaskInfo, addresses: dict[int, str]) -> str:
+    state = "closed" if task.closed_at is not None else "open"
+    assignee = (
+        "unassigned"
+        if task.assignee_member_id is None
+        else f"→ {addresses.get(task.assignee_member_id, 'unknown')}"
+    )
+    parts = [f"#{task.id}", state, task.title, assignee, _external(task)]
+    return "  ".join(p for p in parts if p)
+
+
+def _team_task(lead: MemberInfo, task_id: int) -> TaskInfo:
+    """The lead's team's task `task_id`. Raises ValueError if there's none."""
+    task = next((t for t in team_tasks(lead.team_id) if t.id == task_id), None)
+    if task is None:
+        raise ValueError(
+            f"your team has no task #{task_id}. Use task_list to see them."
+        )
+    return task
+
+
+def task_add(
+    session_id: str,
+    title: str,
+    body: str,
+    external_ref: str | None,
+    external_url: str | None,
+) -> int:
+    lead = _session_lead(session_id, "task_add")
+    if not title.strip():
+        raise ValueError("the title is empty")
+    if not body.strip():
+        raise ValueError("the body is empty. It's the brief the assignee gets.")
+    return add_task(
+        team_id=lead.team_id,
+        title=title.strip(),
+        body=body.strip(),
+        external_ref=external_ref or None,
+        external_url=external_url or None,
+        created_at=now_ms(),
+    )
+
+
+def task_list(session_id: str, include_closed: bool) -> str:
+    lead = _session_lead(session_id, "task_list")
+    tasks = [
+        t
+        for t in team_tasks(lead.team_id)
+        if include_closed or t.closed_at is None
+    ]
+    if not tasks:
+        return (
+            "Your team has no tasks."
+            if include_closed
+            else "Your team has no open tasks."
+        )
+    addresses = _addresses()
+    return "\n".join(_task_line(t, addresses) for t in tasks)
+
+
+def task_close(session_id: str, task_id: int) -> str:
+    lead = _session_lead(session_id, "task_close")
+    task = _team_task(lead, task_id)
+    if task.closed_at is not None:
+        raise ValueError(f"task #{task_id} is already closed")
+    close_task(task.id, now_ms())
+    return f"Closed task #{task.id}, {task.title}."
+
+
+def task_get(session_id: str) -> str:
+    """The open tasks assigned to the agent on `session_id`, in full."""
+    member = next(
+        (m for m in all_members() if m.session_id == session_id), None
+    )
+    if member is None:
+        raise ValueError("task_get is only available to team members")
+    tasks = assigned_tasks(member.id)
+    if not tasks:
+        return "You have no assigned tasks."
+    blocks = []
+    for task in tasks:
+        header = f"#{task.id} {task.title}"
+        external = _external(task)
+        if external:
+            header += f" ({external})"
+        blocks.append(f"{header}\n\n{task.body}")
+    return "\n\n---\n\n".join(blocks)

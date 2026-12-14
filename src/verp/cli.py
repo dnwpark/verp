@@ -54,6 +54,10 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_task_add,
+    cmd_internal_pi_task_close,
+    cmd_internal_pi_task_get,
+    cmd_internal_pi_task_list,
     cmd_internal_pi_team_peek,
     cmd_internal_pi_team_status,
     cmd_internal_pi_team_history,
@@ -268,6 +272,20 @@ def main() -> None:
     p_pi_team_peek.add_argument("session_id")
     p_pi_team_peek.add_argument("member")
     p_pi_team_peek.add_argument("question")
+    p_pi_task_add = pi_sub.add_parser("task_add")
+    p_pi_task_add.add_argument("session_id")
+    p_pi_task_add.add_argument("title")
+    p_pi_task_add.add_argument("body")
+    p_pi_task_add.add_argument("--ref")
+    p_pi_task_add.add_argument("--url")
+    p_pi_task_list = pi_sub.add_parser("task_list")
+    p_pi_task_list.add_argument("session_id")
+    p_pi_task_list.add_argument("--all", action="store_true")
+    p_pi_task_close = pi_sub.add_parser("task_close")
+    p_pi_task_close.add_argument("session_id")
+    p_pi_task_close.add_argument("task_id", type=int)
+    p_pi_task_get = pi_sub.add_parser("task_get")
+    p_pi_task_get.add_argument("session_id")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -434,6 +452,18 @@ def main() -> None:
                     args.session_id, args.member, args.question
                 )
             )
+        elif args.pi_command == "task_add":
+            sys.exit(
+                cmd_internal_pi_task_add(
+                    args.session_id, args.title, args.body, args.ref, args.url
+                )
+            )
+        elif args.pi_command == "task_list":
+            sys.exit(cmd_internal_pi_task_list(args.session_id, args.all))
+        elif args.pi_command == "task_close":
+            sys.exit(cmd_internal_pi_task_close(args.session_id, args.task_id))
+        elif args.pi_command == "task_get":
+            sys.exit(cmd_internal_pi_task_get(args.session_id))
         elif args.pi_command == "take_reply":
             sys.exit(
                 cmd_internal_pi_take_reply(args.session_id, args.message_id)
