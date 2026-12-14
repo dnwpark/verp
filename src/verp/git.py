@@ -254,6 +254,23 @@ def fetch(path: Path) -> subprocess.CompletedProcess[str]:
     return _prune_and_retry(["git", "fetch"], path)
 
 
+def _fetch_marker(repo_dir: Path) -> Path:
+    return repo_dir / ".git" / "verp-fetched"
+
+
+def mark_fetched(repo_dir: Path) -> None:
+    """Record that verp just fetched `repo_dir`."""
+    _fetch_marker(repo_dir).touch()
+
+
+def fetched_since(repo_dir: Path, since: float) -> bool:
+    """Whether verp fetched `repo_dir` at or after `since` (a `time.time()`)."""
+    try:
+        return _fetch_marker(repo_dir).stat().st_mtime >= since
+    except OSError:
+        return False
+
+
 # clone/rebase/push use subprocess.run() directly (not run()) so that git's
 # live output — progress bars, editor invocations, push summaries — flows
 # through to the user's terminal instead of being captured.

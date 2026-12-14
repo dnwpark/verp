@@ -1,6 +1,7 @@
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,7 +38,9 @@ from verp.git import (
     current_branch,
     extra_git_dirs,
     fetch,
+    fetched_since,
     is_git_repo,
+    mark_fetched,
     primary_branch,
     diff_shortstat,
     push,
@@ -725,15 +728,25 @@ def cmd_repo_unclone(repo: str) -> int:
 
 
 def _sync_repo(repo: str, rp: Path) -> int:
+    started = time.time()
     with repo_lock(rp):
-        return _sync_repo_locked(repo, rp)
+        return _sync_repo_locked(repo, rp, started)
 
 
-def _sync_repo_locked(repo: str, rp: Path) -> int:
-    result = fetch(rp)
-    if result.returncode != 0:
-        err(f"fetch failed for {repo}:\n{result.stderr.strip()}")
-        return 1
+def _sync_repo_locked(repo: str, rp: Path, started: float) -> int:
+    # Another verp command may have fetched while this one waited for the
+    # lock. Fetching a large repo again right away costs a full round of
+    # negotiation with the remote for nothing. Skipping is safe because the
+    # marker is only touched under the lock, so that fetch and the reset
+    # after it have finished by the time this command holds the lock.
+    if fetched_since(rp, started):
+        print("  fetched by another verp command just now")
+    else:
+        result = fetch(rp)
+        if result.returncode != 0:
+            err(f"fetch failed for {repo}:\n{result.stderr.strip()}")
+            return 1
+        mark_fetched(rp)
 
     primary = primary_branch(rp)
     if primary is None:
@@ -770,44 +783,29 @@ def _pull_repos(repos: list[str]) -> int:
     return rc
 
 
-def _fetch_worktrees(project_infos: list[ProjectInfo]) -> int:
+def _check_worktrees(project_infos: list[ProjectInfo]) -> int:
+    """Report worktrees that are missing from their projects.
+
+    Worktrees share their remote-tracking refs with the central repo, so
+    pulling the central repo already brings every worktree up to date.
+    """
     rc = 0
     for project_info in project_infos:
-        name = project_info.name
-        project_dir = Path(project_info.path)
         for repo in project_info.repos:
-            wt = project_dir / repo
+            wt = Path(project_info.path) / repo
             if not wt.is_dir():
                 err(f"worktree missing: {wt}")
                 rc = 1
-                continue
-            print(f"fetching {name}/{repo}...")
-            with repo_lock(REPO_DIR / repo):
-                result = fetch(wt)
-            if result.returncode != 0:
-                err(f"fetch failed:\n{result.stderr.strip()}")
-                rc = 1
-            else:
-                print("  ok")
     return rc
 
 
 def _pull_worktree(worktree: Worktree) -> int:
-    rc = _pull_repos([worktree.repo])
-    project_name = project_name_at(worktree.project_dir)
-    print(f"fetching {project_name}/{worktree.repo}...")
-    with repo_lock(REPO_DIR / worktree.repo):
-        result = fetch(worktree.path)
-    if result.returncode != 0:
-        err(f"fetch failed:\n{result.stderr.strip()}")
-        return rc | 1
-    print("  ok")
-    return rc
+    return _pull_repos([worktree.repo])
 
 
 def _pull_project(project_info: ProjectInfo) -> int:
     rc = _pull_repos(project_info.repos)
-    rc |= _fetch_worktrees([project_info])
+    rc |= _check_worktrees([project_info])
     return rc
 
 
@@ -821,7 +819,7 @@ def _pull_all() -> int:
         if REPO_DIR.exists()
         else []
     )
-    return _pull_repos(repos) | _fetch_worktrees(all_project_infos())
+    return _pull_repos(repos) | _check_worktrees(all_project_infos())
 
 
 def cmd_pull(all: bool = False, project: bool = False) -> int:
