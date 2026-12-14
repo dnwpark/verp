@@ -109,6 +109,21 @@ def cmd_internal_hook_pi_tool_result(
     return 0
 
 
+def cmd_internal_hook_pi_ui_prompt(
+    session_id: str, directory: str, waiting: bool, idle: bool, timestamp: int
+) -> int:
+    """An extension dialog opened (`waiting`) or closed, in a session that
+    was busy or `idle` behind it."""
+    if not directory:
+        return 0
+    if waiting:
+        status = AgentStatus.WAITING_CONFIRMATION
+    else:
+        status = AgentStatus.WAITING_PROMPT if idle else AgentStatus.WORKING
+    set_agent_status(session_id, directory, status, timestamp, AgentKind.PI)
+    return 0
+
+
 def cmd_internal_hook_pi_compact_start(
     session_id: str, directory: str, timestamp: int
 ) -> int:
@@ -331,6 +346,20 @@ def cmd_internal_pi_team_stop(session_id: str, member: str) -> int:
     return _task_command(lambda: team_stop(session_id, member))
 
 
+def cmd_internal_pi_team_spawn(
+    session_id: str,
+    name: str,
+    repos: list[str],
+    task: int | None,
+    brief: str | None,
+) -> int:
+    from verp.runner import team_spawn
+
+    return _task_command(
+        lambda: team_spawn(session_id, name, repos, task, brief)
+    )
+
+
 def cmd_internal_pi_take_reply(session_id: str, message_id: int) -> int:
     from verp.teams import take_ask_reply
 
@@ -388,6 +417,7 @@ __all__ = [
     "cmd_internal_pi_team_list",
     "cmd_internal_pi_team_send",
     "cmd_internal_pi_take_reply",
+    "cmd_internal_pi_team_spawn",
     "cmd_internal_pi_team_resume",
     "cmd_internal_pi_team_stop",
     "cmd_internal_pi_team_notes_get",
@@ -413,6 +443,7 @@ __all__ = [
     "cmd_internal_hook_pi_tool_call",
     "cmd_internal_hook_pi_tool_result",
     "cmd_internal_hook_pi_compact_start",
+    "cmd_internal_hook_pi_ui_prompt",
     "cmd_internal_hook_pi_compact_end",
     "cmd_internal_hook_pi_jump",
 ]

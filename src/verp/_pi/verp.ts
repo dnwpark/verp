@@ -159,6 +159,7 @@ export default function (pi: ExtensionAPI) {
     "team_notes_set",
     "team_resume",
     "team_stop",
+    "team_spawn",
   ];
 
   function applyTeamTools() {
@@ -457,6 +458,18 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_result", async (event, ctx) => {
     const id = sessionId(ctx);
     if (id) hook("hook_tool_result", id, ctx.cwd, event.toolName);
+  });
+
+  // While an extension dialog waits for the user, eg. team_spawn's
+  // confirmation, the monitor shows that the agent is waiting on you.
+  pi.on("ui_prompt_start", async (_event, ctx) => {
+    const id = sessionId(ctx);
+    if (id) hook("hook_ui_prompt", id, ctx.cwd, "start");
+  });
+
+  pi.on("ui_prompt_end", async (_event, ctx) => {
+    const id = sessionId(ctx);
+    if (id) hook("hook_ui_prompt", id, ctx.cwd, ctx.isIdle() ? "end-idle" : "end");
   });
 
   pi.on("session_before_compact", async (_event, ctx) => {
@@ -880,6 +893,68 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({}),
     async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
       return taskCommand("task_get", [], [], sessionId(ctx), signal);
+    },
+  });
+
+  pi.registerTool({
+    name: "team_spawn",
+    label: "Team spawn",
+    description:
+      "Add a new member to your team: create its project, named <team>/<name>, with worktrees for the given repos, start it in tmux, and give it either one of your team's open tasks (like task_assign) or a brief (like team_send). The user confirms first and may decline with a reason.",
+    promptSnippet: "Create and start a new team member",
+    promptGuidelines: [
+      "Spawn a member for each piece of work that needs its own project. Give it a task with task, so the task records who's doing it, or a brief for work that isn't a task.",
+      "If the user declines a spawn, follow their reason. Don't try again with the same request.",
+    ],
+    defaultActive: false,
+    parameters: Type.Object({
+      name: Type.String({ description: "The member's name, which is also its project's last segment, eg. docs" }),
+      repos: Type.Array(Type.String(), { description: "Already-cloned repos for the project, as in `verp repo list`" }),
+      task: Type.Optional(Type.Number({ description: "An open task to assign, eg. 3 for #3" })),
+      brief: Type.Optional(Type.String({ description: "A brief to send instead of a task" })),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const work =
+        params.task !== undefined
+          ? `Task #${params.task}`
+          : (params.brief ?? "").split("\n").slice(0, 12).join("\n");
+      const team = teamState?.team ?? "the team";
+      const summary = [
+        `Project: ${team}/${params.name}`,
+        `Repos: ${params.repos.length ? params.repos.join(", ") : "none"}`,
+        "",
+        work,
+      ].join("\n");
+      if (ctx.hasUI) {
+        const ok = await ctx.ui.confirm(`Spawn ${team}/${params.name}?`, summary);
+        if (!ok) {
+          const reason = await ctx.ui.input(
+            "Why not? This goes back to the lead.",
+            "optional",
+          );
+          return {
+            content: [
+              {
+                type: "text",
+                text: `The user declined to spawn ${params.name}.${reason?.trim() ? ` Their reason: ${reason.trim()}` : ""}`,
+              },
+            ],
+            details: {},
+          };
+        }
+      }
+      const flags = params.repos.flatMap((repo) => ["--repo", repo]);
+      if (params.task !== undefined) flags.push("--task", String(params.task));
+      if (params.brief) flags.push("--brief", params.brief);
+      const result = await pi.exec(
+        "verp",
+        ["_pi", "team_spawn", ...flags, "--", sessionId(ctx), params.name],
+        { signal, timeout: 5 * 60_000 },
+      );
+      if (result.code !== 0) {
+        throw new Error(result.stderr.trim() || "verp _pi team_spawn failed");
+      }
+      return { content: [{ type: "text", text: result.stdout.trim() }], details: {} };
     },
   });
 

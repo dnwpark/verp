@@ -47,6 +47,7 @@ from verp.pi_hooks import (
     cmd_internal_hook_pi_agent_start,
     cmd_internal_hook_pi_compact_end,
     cmd_internal_hook_pi_compact_start,
+    cmd_internal_hook_pi_ui_prompt,
     cmd_internal_hook_pi_jump,
     cmd_internal_hook_pi_session_end,
     cmd_internal_hook_pi_session_start,
@@ -54,6 +55,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_team_list,
     cmd_internal_pi_team_send,
     cmd_internal_pi_take_reply,
+    cmd_internal_pi_team_spawn,
     cmd_internal_pi_team_resume,
     cmd_internal_pi_team_stop,
     cmd_internal_pi_team_notes_get,
@@ -317,6 +319,12 @@ def main() -> None:
     p_pi_team_stop = pi_sub.add_parser("team_stop")
     p_pi_team_stop.add_argument("session_id")
     p_pi_team_stop.add_argument("member")
+    p_pi_team_spawn = pi_sub.add_parser("team_spawn")
+    p_pi_team_spawn.add_argument("session_id")
+    p_pi_team_spawn.add_argument("name")
+    p_pi_team_spawn.add_argument("--repo", action="append", default=[])
+    p_pi_team_spawn.add_argument("--task", type=int)
+    p_pi_team_spawn.add_argument("--brief")
     p_pi_take_reply = pi_sub.add_parser("take_reply")
     p_pi_take_reply.add_argument("session_id")
     p_pi_take_reply.add_argument("message_id", type=int)
@@ -367,6 +375,13 @@ def main() -> None:
     p_pi_hook_tool_result.add_argument("directory")
     p_pi_hook_tool_result.add_argument("tool")
     p_pi_hook_tool_result.add_argument("timestamp", type=int)
+    p_pi_hook_ui_prompt = pi_sub.add_parser("hook_ui_prompt")
+    p_pi_hook_ui_prompt.add_argument("session_id")
+    p_pi_hook_ui_prompt.add_argument("directory")
+    p_pi_hook_ui_prompt.add_argument(
+        "state", choices=["start", "end", "end-idle"]
+    )
+    p_pi_hook_ui_prompt.add_argument("timestamp", type=int)
     p_pi_hook_compact_start = pi_sub.add_parser("hook_compact_start")
     p_pi_hook_compact_start.add_argument("session_id")
     p_pi_hook_compact_start.add_argument("directory")
@@ -519,6 +534,12 @@ def main() -> None:
             )
         elif args.pi_command == "team_stop":
             sys.exit(cmd_internal_pi_team_stop(args.session_id, args.member))
+        elif args.pi_command == "team_spawn":
+            sys.exit(
+                cmd_internal_pi_team_spawn(
+                    args.session_id, args.name, args.repo, args.task, args.brief
+                )
+            )
         elif args.pi_command == "take_reply":
             sys.exit(
                 cmd_internal_pi_take_reply(args.session_id, args.message_id)
@@ -578,6 +599,16 @@ def main() -> None:
             sys.exit(
                 cmd_internal_hook_pi_tool_result(
                     args.session_id, args.directory, args.tool, args.timestamp
+                )
+            )
+        elif args.pi_command == "hook_ui_prompt":
+            sys.exit(
+                cmd_internal_hook_pi_ui_prompt(
+                    args.session_id,
+                    args.directory,
+                    args.state == "start",
+                    args.state == "end-idle",
+                    args.timestamp,
                 )
             )
         elif args.pi_command == "hook_compact_start":
