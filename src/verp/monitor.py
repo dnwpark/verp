@@ -142,28 +142,24 @@ def display_address(address: str) -> str:
     )
 
 
-def source_label(agent: AgentInfo | None, short: bool = False) -> str:
-    """What started the agent's current run: `*` for you, `↓ <lead>` for a
-    lead's message, `↑ <member>` for replies.
+def source_label(agent: AgentInfo | None) -> str:
+    """What started the agent's current run: `*` for you, `↓` for its
+    lead's message and `↑ <member>` for replies.
 
-    `short` is for the Teams view, where the tree shows who's who. A lead's
-    message can only come from the member's own lead, so it's just `↓`.
-    Replies only come from the lead's members, shown by name, or from its
-    subteams' leads, shown as `<subteam>/_`."""
+    A lead's message can only come from the agent's own lead. Replies only
+    come from the lead's members, shown by name, or from its subteams'
+    leads, shown as `<subteam>/_`."""
     if agent is None or agent.run_source is None:
         return ""
     if agent.run_source == RunSource.USER:
         return "*"
-    arrow = "↓" if agent.run_source == RunSource.LEAD else "↑"
+    if agent.run_source == RunSource.LEAD:
+        return "↓"
     # A combined reply's peer is `<address> +N`.
-    peer, _, more = (agent.run_peer or "").partition(" ")
-    if short:
-        if agent.run_source == RunSource.LEAD:
-            return arrow
-        parts = display_address(peer).split("/")
-        name = "/".join(parts[-2:] if parts[-1] == "_" else parts[-1:])
-        return f"{arrow} {name}".rstrip()
-    return " ".join(p for p in (arrow, display_address(peer), more) if p)
+    peer = (agent.run_peer or "").partition(" ")[0]
+    parts = display_address(peer).split("/")
+    name = "/".join(parts[-2:] if parts[-1] == "_" else parts[-1:])
+    return f"↑ {name}".rstrip()
 
 
 def status_text(agent: AgentInfo, waiting_on: list[str]) -> str:
@@ -400,7 +396,7 @@ class AgentMonitor:
             return (
                 ""
                 if r.member.archived_at is not None
-                else source_label(r.agent, short=True)
+                else source_label(r.agent)
             )
 
         source_w = max((len(source(r)) for r in member_rows), default=0)
