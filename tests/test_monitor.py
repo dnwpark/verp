@@ -171,6 +171,15 @@ def test_source_label_and_status_text() -> None:
     agent.run_peer = "platform/ua/lead +2"
     assert source_label(agent) == "↑ platform/ua/_ +2"
 
+    # The Teams view's short form.
+    assert source_label(agent, short=True) == "↑ ua/_"
+    agent.run_peer = "platform/docs +1"
+    assert source_label(agent, short=True) == "↑ docs"
+    agent.run_source, agent.run_peer = RunSource.LEAD, "platform/lead"
+    assert source_label(agent, short=True) == "↓"
+    agent.run_source = RunSource.USER
+    assert source_label(agent, short=True) == "*"
+
     agent.tool = "team_ask"
     assert status_text(agent, []) == "working (team_ask)"
     assert (
@@ -199,7 +208,7 @@ def test_source_column() -> None:
 
     monitor._team_rows = team_tree_rows(TEAMS, MEMBERS, [lead])
     teams = _text(monitor._render_teams())
-    assert "waiting on platform/api  ↑ platform/docs" in teams
+    assert "waiting on platform/api  ↑ docs" in teams
 
 
 def _task(
