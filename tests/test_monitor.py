@@ -8,6 +8,7 @@ from verp.db import (
 )
 from verp.db import RunSource
 from verp.monitor import (
+    display_address,
     AgentMonitor,
     MemberRow,
     TeamRow,
@@ -140,16 +141,19 @@ def test_selection_moves_over_members_only() -> None:
     ]
 
 
-def test_agents_view_team_column() -> None:
+def test_agents_view_shows_address_or_directory() -> None:
     monitor = AgentMonitor()
     monitor._agents = [
         _agent("s1", AgentStatus.WORKING),
-        _agent("other", AgentStatus.WAITING_PROMPT),
+        _agent("s2", AgentStatus.WAITING_PROMPT),
     ]
-    monitor._member_addresses = {"s1": "platform/lead"}
+    monitor._member_addresses = {"s1": "platform/_"}
     lines = _text(monitor._render_table()).splitlines()
-    assert "platform/lead" in lines[0]
-    assert lines[1].startswith("  pi-other  " + " " * len("platform/lead"))
+    # Team agents show their address in place of their directory.
+    assert lines[0].startswith("  pi-s1  platform/_  working")
+    assert "/w/x" not in lines[0]
+    assert lines[1].startswith("  pi-s2  /w/x")
+    assert lines[0].index("working") == lines[1].index("waiting")
 
 
 def test_source_label_and_status_text() -> None:
@@ -157,17 +161,22 @@ def test_source_label_and_status_text() -> None:
     assert source_label(agent) == ""
     agent.run_source = RunSource.USER
     assert source_label(agent) == "*"
+    # Leads show as `<team>/_`.
     agent.run_source, agent.run_peer = RunSource.LEAD, "platform/lead"
-    assert source_label(agent) == "↓ platform/lead"
+    assert source_label(agent) == "↓ platform/_"
     agent.run_source, agent.run_peer = RunSource.REPLY, "platform/docs +1"
     assert source_label(agent) == "↑ platform/docs +1"
+    agent.run_peer = "platform/ua/lead +2"
+    assert source_label(agent) == "↑ platform/ua/_ +2"
 
     agent.tool = "team_ask"
     assert status_text(agent, []) == "working (team_ask)"
     assert (
-        status_text(agent, ["platform/docs", "platform/api"])
-        == "working · waiting on platform/docs, platform/api"
+        status_text(agent, ["platform/docs", "platform/ua/lead"])
+        == "working · waiting on platform/docs, platform/ua/_"
     )
+    assert display_address("platform/lead") == "platform/_"
+    assert display_address("lead/docs") == "lead/docs"
 
 
 def test_source_column() -> None:

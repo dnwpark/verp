@@ -48,7 +48,12 @@ from verp.db import (
 )
 from verp.focus import focus_by_tty, pid_to_tty
 from verp.runner import attach_command, focus_agent, start_in_tmux
-from verp.teams import history_text, join_team, team_paths
+from verp.teams import (
+    LEAD_PROJECT_SEGMENT,
+    history_text,
+    join_team,
+    team_paths,
+)
 
 _LOCK_FILE = DATA_DIR / "monitor.pid"
 
@@ -128,6 +133,15 @@ _SOURCE_STYLE: dict[RunSource | None, str] = {
 }
 
 
+def display_address(address: str) -> str:
+    """`address` as the monitor shows it. Leads show as `<team>/_`, like
+    their project, so they don't read as a member named `lead`."""
+    team, _, name = address.rpartition("/")
+    return (
+        f"{team}/{LEAD_PROJECT_SEGMENT}" if team and name == "lead" else address
+    )
+
+
 def source_label(agent: AgentInfo | None) -> str:
     """What started the agent's current run: `*` for you, `↓ <lead>` for a
     lead's message, `↑ <member>` for replies."""
@@ -136,14 +150,17 @@ def source_label(agent: AgentInfo | None) -> str:
     if agent.run_source == RunSource.USER:
         return "*"
     arrow = "↓" if agent.run_source == RunSource.LEAD else "↑"
-    return f"{arrow} {agent.run_peer or ''}".rstrip()
+    # A combined reply's peer is `<address> +N`.
+    peer, _, more = (agent.run_peer or "").partition(" ")
+    return " ".join(p for p in (arrow, display_address(peer), more) if p)
 
 
 def status_text(agent: AgentInfo, waiting_on: list[str]) -> str:
     """The agent's status and tool. A lead blocked in `team_ask` shows who
     it's waiting on instead of the tool."""
     if agent.tool == "team_ask" and waiting_on:
-        return f"{agent.status} · waiting on {', '.join(waiting_on)}"
+        names = ", ".join(display_address(a) for a in waiting_on)
+        return f"{agent.status} · waiting on {names}"
     return f"{agent.status} ({agent.tool})" if agent.tool else agent.status
 
 
@@ -273,7 +290,14 @@ class AgentMonitor:
             status_str = status_text(
                 agent, self._waiting_on.get(agent.session_id, [])
             )
-            dir_parts = _format_directory(agent.directory)
+            # Team agents are shown by their address instead of their
+            # directory, which the address usually repeats.
+            address = self._member_addresses.get(agent.session_id)
+            dir_parts = (
+                [("fg:ansicyan", address)]
+                if address
+                else _format_directory(agent.directory)
+            )
             dir_text = "".join(t for _, t in dir_parts)
             rows.append((agent, dir_parts, dir_text, status_str))
 
@@ -287,13 +311,6 @@ class AgentMonitor:
             return source_label(agent)
 
         source_w = max(len(source(a)) for a in self._agents)
-        team_w = max(
-            (
-                len(self._member_addresses.get(a.session_id, ""))
-                for a in self._agents
-            ),
-            default=0,
-        )
 
         for i, (agent, dir_parts, dir_text, status_str) in enumerate(rows):
             sel = self._selected is not None and i == self._selected
@@ -306,11 +323,6 @@ class AgentMonitor:
             sid_label = f"{prefix}-{short_id(agent.session_id)}"
             id_style = row + "bold" if agent.pinned else row
             result.append((id_style, f"  {sid_label}  ", handler))
-
-            if team_w:
-                address = self._member_addresses.get(agent.session_id, "")
-                result.append((row + "fg:ansicyan", address, handler))
-                result.append((row, " " * (team_w - len(address) + 2), handler))
 
             dir_bold = "bold " if agent.pinned else ""
             for style, text in dir_parts:
@@ -735,7 +747,7 @@ class AgentMonitor:
             paths = team_paths(teams)
             self._agents = agents
             self._member_addresses = {
-                m.session_id: f"{paths[m.team_id]}/{m.name}"
+                m.session_id: display_address(f"{paths[m.team_id]}/{m.name}")
                 for m in members
                 if m.archived_at is None
             }
