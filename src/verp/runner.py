@@ -259,7 +259,7 @@ def focus_agent(
         return "couldn't focus the agent's terminal"
     client = _attached_client(window.split(":", 1)[0])
     if client is None:
-        if open_terminal(_attach_argv(window), opener):
+        if open_terminal(_attach_argv(window), opener, agent.directory):
             return None
         return f"not open in a terminal: {attach_command(window)}"
     _tmux("select-window", "-t", window)
