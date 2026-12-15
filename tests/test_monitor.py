@@ -1,3 +1,5 @@
+import pytest
+
 from verp.db import (
     AgentInfo,
     AgentStatus,
@@ -247,3 +249,39 @@ def test_tasks_in_teams_view() -> None:
     # Task rows aren't selectable.
     monitor._view = "teams"
     assert all(isinstance(r, MemberRow) for r in monitor._selectable())
+
+
+def test_pause_in_teams_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    import verp.monitor as monitor_module
+
+    changes: list[tuple[str, AgentStatus]] = []
+    monkeypatch.setattr(
+        monitor_module,
+        "set_agent_status_by_session",
+        lambda session_id, status: changes.append((session_id, status)),
+    )
+    docs = _agent("s2", AgentStatus.WAITING_PROMPT)
+    monitor = AgentMonitor()
+    monitor._view = "teams"
+    monitor._team_rows = team_tree_rows(TEAMS, MEMBERS, [docs])
+    selectable = monitor._selectable()
+
+    def select(member_id: int) -> None:
+        monitor._selected = next(
+            i
+            for i, r in enumerate(selectable)
+            if isinstance(r, MemberRow) and r.member.id == member_id
+        )
+
+    select(2)
+    monitor._toggle_paused()
+    assert changes == [("s2", AgentStatus.PAUSED)]
+    docs.status = AgentStatus.PAUSED
+    monitor._toggle_paused()
+    assert changes[-1] == ("s2", AgentStatus.WAITING_PROMPT)
+
+    # A stopped member has nothing to pause.
+    select(1)
+    monitor._toggle_paused()
+    assert len(changes) == 2
+    assert monitor._message == "lead isn't running"
