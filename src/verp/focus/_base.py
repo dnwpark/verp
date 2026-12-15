@@ -18,6 +18,7 @@ class TerminalSpawner(Protocol):
         """Return True if this spawner can open windows here."""
         ...
 
-    def open(self, command: list[str]) -> bool:
-        """Open a terminal window running command. Returns True on success."""
+    def open(self, command: list[str], cwd: str | None = None) -> bool:
+        """Open a terminal window running command, starting in `cwd` if
+        given. Returns True on success."""
         ...

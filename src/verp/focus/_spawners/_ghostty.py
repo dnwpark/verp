@@ -13,6 +13,9 @@ on run argv
     tell application "Ghostty"
         set cfg to new surface configuration
         set command of cfg to item 1 of argv
+        if item 2 of argv is not "" then
+            set initial working directory of cfg to item 2 of argv
+        end if
         new window with configuration cfg
         activate
     end tell
@@ -31,10 +34,10 @@ class GhosttySpawner:
     def available(self) -> bool:
         return self._active
 
-    def open(self, command: list[str]) -> bool:
+    def open(self, command: list[str], cwd: str | None = None) -> bool:
         try:
             result = subprocess.run(
-                ["osascript", "-e", _SCRIPT, shlex.join(command)],
+                ["osascript", "-e", _SCRIPT, shlex.join(command), cwd or ""],
                 capture_output=True,
                 check=False,
             )

@@ -52,11 +52,13 @@ def _stub_focus(monkeypatch: pytest.MonkeyPatch, tty: str) -> list[str]:
         return True
 
     def open_terminal(
-        command: list[str], terminal: TerminalInfo | None
+        command: list[str],
+        terminal: TerminalInfo | None,
+        cwd: str | None = None,
     ) -> bool:
         if terminal is None:
             return False
-        events.append(f"open {terminal.app} {' '.join(command)}")
+        events.append(f"open {terminal.app} {' '.join(command)} in {cwd}")
         return True
 
     monkeypatch.setattr(focus, "focus_by_tty", focus_by_tty)
@@ -101,7 +103,8 @@ def test_focus_agent_in_tmux_without_a_terminal(
     assert runner.focus_agent(_agent(), opener=ghostty) is None
     assert len(events) == 1
     assert events[0].startswith("open ghostty env -u TMUX ")
-    assert events[0].endswith(" -L verp attach -t verp-platform:2")
+    # It starts in the agent's directory.
+    assert events[0].endswith(" -L verp attach -t verp-platform:2 in /w")
 
 
 def test_tmux_focuser_switches_window(
@@ -148,3 +151,6 @@ def test_ghostty_spawner(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "new window with configuration" in calls[0][2]
     # The command is one shell-quoted argument.
     assert calls[0][3] == "tmux attach -t 'a b'"
+    assert calls[0][4] == ""
+    assert spawner.open(["tmux"], "/w/x")
+    assert calls[1][4] == "/w/x"
