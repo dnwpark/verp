@@ -1907,3 +1907,54 @@ def test_retire_subteam(verp: Verp, tmp_path: Path) -> None:
     deleted = verp("team", "delete", "platform/ua", input="y\nn\nn\nn\n")
     assert deleted.returncode == 0, deleted.stderr
     assert "team 'platform/ua': 1 subteam, 3 members" in deleted.stdout
+
+
+def test_members_and_subteams_cannot_share_an_address(
+    verp: Verp, tmp_path: Path
+) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    env = _spawning_tmux(tmp_path, work.parent / "data")
+    assert (
+        verp(
+            "_pi", "team_create_subteam", "--", lead, "logs", "b", extra_env=env
+        ).returncode
+        == 0
+    )
+    _start(verp, "abc-1")
+
+    joined = verp("_pi", "team_join", "abc-1", "platform/logs")
+    assert joined.returncode == 1
+    assert (
+        "'platform/logs' is a team. To add a member to it, give the member's name too, eg. 'platform/logs/<name>'."
+        in joined.stderr
+    )
+    attached = verp("team", "attach", "platform", "abc-1", "--name", "logs")
+    assert (
+        attached.returncode == 1
+        and "'platform/logs' is a team" in attached.stderr
+    )
+    assert (
+        verp("_pi", "team_join", "abc-1", "platform/logs/flag").returncode == 0
+    )
+
+    # The other way round.
+    assert (
+        verp(
+            "_pi",
+            "team_spawn",
+            "--brief",
+            "b",
+            "--",
+            lead,
+            "docs",
+            extra_env=env,
+        ).returncode
+        == 0
+    )
+    sub = verp(
+        "_pi", "team_create_subteam", "--", lead, "docs", "b", extra_env=env
+    )
+    assert sub.returncode == 1
+    assert "'platform/docs' is already a member of platform" in sub.stderr

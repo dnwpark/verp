@@ -132,6 +132,11 @@ def create_team(
         )
     if existing is not None:
         return f"team '{path}' already exists"
+    # A subteam and a member with the same name would share an address.
+    if parent is not None and any(
+        m.team_id == parent.id and m.name == name for m in all_members()
+    ):
+        return f"'{path}' is already a member of {team_paths(all_teams())[parent.id]}"
     if not root_dir.is_dir():
         return f"root {root_dir} is not a directory"
 
@@ -821,6 +826,12 @@ def _new_member_error(team_path: str, name: str) -> TeamInfo | str:
         return f"invalid member name '{name}': {problem}"
     if any(m.team_id == team.id and m.name == name for m in all_members()):
         return f"'{team_path}/{name}' already exists"
+    # A member and a subteam with the same name would share an address.
+    if find_team(f"{team_path}/{name}", include_archived=True) is not None:
+        return (
+            f"'{team_path}/{name}' is a team. To add a member to it, give the"
+            f" member's name too, eg. '{team_path}/{name}/<name>'."
+        )
     return team
 
 
