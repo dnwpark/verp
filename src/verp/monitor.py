@@ -575,8 +575,7 @@ class AgentMonitor:
 
         @kb.add("p", filter=browsing)
         def _pause(event: KeyPressEvent) -> None:
-            if self._view == "agents":
-                self._toggle_paused()
+            self._toggle_paused()
 
         @kb.add("P", filter=browsing)
         def _pin(event: KeyPressEvent) -> None:
@@ -667,10 +666,26 @@ class AgentMonitor:
         agent = self._agents[self._selected]
         remove_agent(agent.session_id)
 
+    def _selected_agent(self) -> AgentInfo | None:
+        """The selected agent, or the selected member's running agent."""
+        if self._view == "agents":
+            if self._selected is None or self._selected >= len(self._agents):
+                return None
+            return self._agents[self._selected]
+        selectable = self._selectable()
+        if self._selected is None or self._selected >= len(selectable):
+            return None
+        selected = selectable[self._selected]
+        if not isinstance(selected, MemberRow):
+            return None
+        if selected.agent is None:
+            self._show(f"{selected.member.name} isn't running")
+        return selected.agent
+
     def _toggle_paused(self) -> None:
-        if self._selected is None or self._selected >= len(self._agents):
+        agent = self._selected_agent()
+        if agent is None:
             return
-        agent = self._agents[self._selected]
         new_status = (
             AgentStatus.WAITING_PROMPT
             if agent.status == AgentStatus.PAUSED
