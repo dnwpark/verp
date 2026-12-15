@@ -48,7 +48,12 @@ from verp.db import (
 )
 from verp.focus import focus_by_tty, pid_to_tty
 from verp.runner import attach_command, focus_agent, start_in_tmux
-from verp.teams import history_text, join_team, team_paths
+from verp.teams import (
+    LEAD_PROJECT_SEGMENT,
+    history_text,
+    join_team,
+    team_paths,
+)
 
 _LOCK_FILE = DATA_DIR / "monitor.pid"
 
@@ -128,6 +133,15 @@ _SOURCE_STYLE: dict[RunSource | None, str] = {
 }
 
 
+def display_address(address: str) -> str:
+    """`address` as the monitor shows it. Leads show as `<team>/_`, like
+    their project, so they don't read as a member named `lead`."""
+    team, _, name = address.rpartition("/")
+    return (
+        f"{team}/{LEAD_PROJECT_SEGMENT}" if team and name == "lead" else address
+    )
+
+
 def source_label(agent: AgentInfo | None) -> str:
     """What started the agent's current run: `*` for you, `↓ <lead>` for a
     lead's message, `↑ <member>` for replies."""
@@ -136,14 +150,17 @@ def source_label(agent: AgentInfo | None) -> str:
     if agent.run_source == RunSource.USER:
         return "*"
     arrow = "↓" if agent.run_source == RunSource.LEAD else "↑"
-    return f"{arrow} {agent.run_peer or ''}".rstrip()
+    # A combined reply's peer is `<address> +N`.
+    peer, _, more = (agent.run_peer or "").partition(" ")
+    return " ".join(p for p in (arrow, display_address(peer), more) if p)
 
 
 def status_text(agent: AgentInfo, waiting_on: list[str]) -> str:
     """The agent's status and tool. A lead blocked in `team_ask` shows who
     it's waiting on instead of the tool."""
     if agent.tool == "team_ask" and waiting_on:
-        return f"{agent.status} · waiting on {', '.join(waiting_on)}"
+        names = ", ".join(display_address(a) for a in waiting_on)
+        return f"{agent.status} · waiting on {names}"
     return f"{agent.status} ({agent.tool})" if agent.tool else agent.status
 
 
@@ -730,7 +747,7 @@ class AgentMonitor:
             paths = team_paths(teams)
             self._agents = agents
             self._member_addresses = {
-                m.session_id: f"{paths[m.team_id]}/{m.name}"
+                m.session_id: display_address(f"{paths[m.team_id]}/{m.name}")
                 for m in members
                 if m.archived_at is None
             }
