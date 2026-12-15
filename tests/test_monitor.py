@@ -140,16 +140,19 @@ def test_selection_moves_over_members_only() -> None:
     ]
 
 
-def test_agents_view_team_column() -> None:
+def test_agents_view_shows_address_or_directory() -> None:
     monitor = AgentMonitor()
     monitor._agents = [
         _agent("s1", AgentStatus.WORKING),
-        _agent("other", AgentStatus.WAITING_PROMPT),
+        _agent("s2", AgentStatus.WAITING_PROMPT),
     ]
     monitor._member_addresses = {"s1": "platform/lead"}
     lines = _text(monitor._render_table()).splitlines()
-    assert "platform/lead" in lines[0]
-    assert lines[1].startswith("  pi-other  " + " " * len("platform/lead"))
+    # Team agents show their address in place of their directory.
+    assert lines[0].startswith("  pi-s1  platform/lead  working")
+    assert "/w/x" not in lines[0]
+    assert lines[1].startswith("  pi-s2  /w/x")
+    assert lines[0].index("working") == lines[1].index("waiting")
 
 
 def test_source_label_and_status_text() -> None:

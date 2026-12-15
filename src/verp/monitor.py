@@ -273,7 +273,14 @@ class AgentMonitor:
             status_str = status_text(
                 agent, self._waiting_on.get(agent.session_id, [])
             )
-            dir_parts = _format_directory(agent.directory)
+            # Team agents are shown by their address instead of their
+            # directory, which the address usually repeats.
+            address = self._member_addresses.get(agent.session_id)
+            dir_parts = (
+                [("fg:ansicyan", address)]
+                if address
+                else _format_directory(agent.directory)
+            )
             dir_text = "".join(t for _, t in dir_parts)
             rows.append((agent, dir_parts, dir_text, status_str))
 
@@ -287,13 +294,6 @@ class AgentMonitor:
             return source_label(agent)
 
         source_w = max(len(source(a)) for a in self._agents)
-        team_w = max(
-            (
-                len(self._member_addresses.get(a.session_id, ""))
-                for a in self._agents
-            ),
-            default=0,
-        )
 
         for i, (agent, dir_parts, dir_text, status_str) in enumerate(rows):
             sel = self._selected is not None and i == self._selected
@@ -306,11 +306,6 @@ class AgentMonitor:
             sid_label = f"{prefix}-{short_id(agent.session_id)}"
             id_style = row + "bold" if agent.pinned else row
             result.append((id_style, f"  {sid_label}  ", handler))
-
-            if team_w:
-                address = self._member_addresses.get(agent.session_id, "")
-                result.append((row + "fg:ansicyan", address, handler))
-                result.append((row, " " * (team_w - len(address) + 2), handler))
 
             dir_bold = "bold " if agent.pinned else ""
             for style, text in dir_parts:
