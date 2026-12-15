@@ -163,22 +163,13 @@ def test_source_label_and_status_text() -> None:
     assert source_label(agent) == ""
     agent.run_source = RunSource.USER
     assert source_label(agent) == "*"
-    # Leads show as `<team>/_`.
     agent.run_source, agent.run_peer = RunSource.LEAD, "platform/lead"
-    assert source_label(agent) == "↓ platform/_"
+    assert source_label(agent) == "↓"
     agent.run_source, agent.run_peer = RunSource.REPLY, "platform/docs +1"
-    assert source_label(agent) == "↑ platform/docs +1"
+    assert source_label(agent) == "↑ docs"
+    # Subteam leads show as `<subteam>/_`.
     agent.run_peer = "platform/ua/lead +2"
-    assert source_label(agent) == "↑ platform/ua/_ +2"
-
-    # The Teams view's short form.
-    assert source_label(agent, short=True) == "↑ ua/_"
-    agent.run_peer = "platform/docs +1"
-    assert source_label(agent, short=True) == "↑ docs"
-    agent.run_source, agent.run_peer = RunSource.LEAD, "platform/lead"
-    assert source_label(agent, short=True) == "↓"
-    agent.run_source = RunSource.USER
-    assert source_label(agent, short=True) == "*"
+    assert source_label(agent) == "↑ ua/_"
 
     agent.tool = "team_ask"
     assert status_text(agent, []) == "working (team_ask)"
@@ -202,7 +193,7 @@ def test_source_column() -> None:
     monitor._member_addresses = {"s1": "platform/lead"}
     monitor._waiting_on = {"s1": ["platform/api"]}
     lines = _text(monitor._render_table()).splitlines()
-    assert "working · waiting on platform/api  ↑ platform/docs" in lines[0]
+    assert "working · waiting on platform/api  ↑ docs" in lines[0]
     # Agents not on a team show no source.
     assert "*" not in lines[1]
 
