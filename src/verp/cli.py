@@ -69,6 +69,7 @@ from verp.pi_hooks import (
     cmd_internal_pi_task_add,
     cmd_internal_pi_task_assign,
     cmd_internal_pi_task_close,
+    cmd_internal_pi_task_link,
     cmd_internal_pi_task_get,
     cmd_internal_pi_task_list,
     cmd_internal_pi_team_peek,
@@ -312,6 +313,11 @@ def main() -> None:
     p_pi_task_list = pi_sub.add_parser("task_list")
     p_pi_task_list.add_argument("session_id")
     p_pi_task_list.add_argument("--all", action="store_true")
+    p_pi_task_link = pi_sub.add_parser("task_link")
+    p_pi_task_link.add_argument("session_id")
+    p_pi_task_link.add_argument("task_id", type=int)
+    p_pi_task_link.add_argument("external_ref")
+    p_pi_task_link.add_argument("--external-url")
     p_pi_task_close = pi_sub.add_parser("task_close")
     p_pi_task_close.add_argument("session_id")
     p_pi_task_close.add_argument("task_id", type=int)
@@ -547,6 +553,15 @@ def main() -> None:
             )
         elif args.pi_command == "task_list":
             sys.exit(cmd_internal_pi_task_list(args.session_id, args.all))
+        elif args.pi_command == "task_link":
+            sys.exit(
+                cmd_internal_pi_task_link(
+                    args.session_id,
+                    args.task_id,
+                    args.external_ref,
+                    args.external_url,
+                )
+            )
         elif args.pi_command == "task_close":
             sys.exit(cmd_internal_pi_task_close(args.session_id, args.task_id))
         elif args.pi_command == "task_assign":

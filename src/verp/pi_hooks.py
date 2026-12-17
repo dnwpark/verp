@@ -293,6 +293,16 @@ def cmd_internal_pi_task_list(session_id: str, include_closed: bool) -> int:
     return _task_command(lambda: tasks.task_list(session_id, include_closed))
 
 
+def cmd_internal_pi_task_link(
+    session_id: str, task_id: int, external_ref: str, external_url: str | None
+) -> int:
+    from verp import tasks
+
+    return _task_command(
+        lambda: tasks.task_link(session_id, task_id, external_ref, external_url)
+    )
+
+
 def cmd_internal_pi_task_close(session_id: str, task_id: int) -> int:
     from verp import tasks
 
@@ -466,6 +476,7 @@ __all__ = [
     "cmd_internal_pi_task_add",
     "cmd_internal_pi_task_list",
     "cmd_internal_pi_task_close",
+    "cmd_internal_pi_task_link",
     "cmd_internal_pi_task_get",
     "cmd_internal_pi_task_assign",
     "cmd_internal_pi_team_peek",

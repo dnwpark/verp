@@ -392,6 +392,7 @@ def test_team_tools_by_role(verp: Verp) -> None:
         "task_add",
         "task_list",
         "task_close",
+        "task_link",
         "task_assign",
         "task_get",
         "team_notes_get",
@@ -1958,3 +1959,42 @@ def test_members_and_subteams_cannot_share_an_address(
     )
     assert sub.returncode == 1
     assert "'platform/docs' is already a member of platform" in sub.stderr
+
+
+def test_task_link(verp: Verp) -> None:
+    lead = _team_with_docs(verp)
+    assert (
+        verp("_pi", "task_add", "--", lead, "Write docs", "b").returncode == 0
+    )
+    result = verp(
+        "_pi",
+        "task_link",
+        "--external-url",
+        "https://linear.app/x/ENG-1",
+        "--",
+        lead,
+        "1",
+        "ENG-1",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == (
+        "Linked task #1, Write docs, to ENG-1 https://linear.app/x/ENG-1."
+    )
+    assert (
+        "ENG-1 https://linear.app/x/ENG-1"
+        in verp("_pi", "task_list", "--", lead).stdout
+    )
+    # Linking again replaces the link, URL included.
+    assert verp("_pi", "task_link", "--", lead, "1", "ENG-2").returncode == 0
+    listing = verp("_pi", "task_list", "--", lead).stdout
+    assert "ENG-2" in listing and "ENG-1" not in listing
+
+    assert (
+        "only available to team leads"
+        in verp("_pi", "task_link", "--", "abc-1", "1", "X").stderr
+    )
+    assert "no task #9" in verp("_pi", "task_link", "--", lead, "9", "X").stderr
+    assert (
+        "external ref is empty"
+        in verp("_pi", "task_link", "--", lead, "1", " ").stderr
+    )

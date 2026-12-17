@@ -1295,6 +1295,17 @@ def close_task(task_id: int, closed_at: int) -> None:
             )
 
 
+def link_task(
+    task_id: int, external_ref: str, external_url: str | None
+) -> None:
+    with _db() as conn:
+        with conn:
+            conn.execute(
+                "UPDATE tasks SET external_ref = ?, external_url = ? WHERE id = ?",
+                (external_ref, external_url, task_id),
+            )
+
+
 def assign_task(task_id: int, member_id: int) -> None:
     with _db() as conn:
         with conn:

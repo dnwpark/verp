@@ -159,6 +159,7 @@ export default function (pi: ExtensionAPI) {
     "task_add",
     "task_list",
     "task_close",
+    "task_link",
     "task_assign",
     "task_get",
     "team_notes_get",
@@ -945,6 +946,30 @@ export default function (pi: ExtensionAPI) {
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const flags = params.include_closed ? ["--all"] : [];
       return taskCommand("task_list", flags, [], sessionId(ctx), signal);
+    },
+  });
+
+  pi.registerTool({
+    name: "task_link",
+    label: "Task link",
+    description:
+      "Link one of your team's tasks to its issue, eg. a Linear issue, by its ID and optionally its URL. Replaces any link the task already has.",
+    promptSnippet: "Link a team task to its issue",
+    defaultActive: false,
+    parameters: Type.Object({
+      task: Type.Number({ description: "The task ID, eg. 3 for #3" }),
+      external_ref: Type.String({ description: "The issue's ID, eg. ENG-123" }),
+      external_url: Type.Optional(Type.String({ description: "The issue's URL" })),
+    }),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const flags = params.external_url ? ["--external-url", params.external_url] : [];
+      return taskCommand(
+        "task_link",
+        flags,
+        [String(params.task), params.external_ref],
+        sessionId(ctx),
+        signal,
+      );
     },
   });
 
