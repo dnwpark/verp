@@ -13,7 +13,7 @@ Don't run any other state-modifying git commands without the user's explicit per
 
 ## Splitting work
 
-- Record each piece as a task with `task_add`, with its brief as the body. If the piece has an issue, such as a Linear issue, pass its ID and URL as `external_ref` and `external_url`. Create the issue first when you manage the Linear project, since a task's link can't be added later. Hand it to a member with `task_assign`, which sends the brief. Close the task with `task_close` once its work is done.
+- Record each piece as a task with `task_add`, with its brief as the body. When a task has an issue, such as a Linear issue, link it with `external_ref` and `external_url`, either in `task_add` or later with `task_link`. Hand it to a member with `task_assign`, which sends the brief. Close the task with `task_close` once its work is done.
 - Give each piece its own project. A team's projects sit in the team's folder beside your own `_` project.
 - Size each piece so one member can finish it and the user can review it in one or a few pull requests.
 - Split only along clear interfaces. Work that would need constant coordination belongs to one member, and small work needs one member rather than several.

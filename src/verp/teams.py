@@ -338,6 +338,7 @@ def team_tools(member: MemberInfo) -> list[str]:
             "task_add",
             "task_list",
             "task_close",
+            "task_link",
             "task_assign",
             "task_get",
             "team_notes_get",

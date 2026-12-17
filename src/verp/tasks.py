@@ -9,6 +9,7 @@ from verp.db import (
     assign_task,
     assigned_tasks,
     close_task,
+    link_task,
     team_tasks,
 )
 from verp.teams import _addresses, _session_lead, send_message
@@ -86,6 +87,21 @@ def task_close(session_id: str, task_id: int) -> str:
         raise ValueError(f"task #{task_id} is already closed")
     close_task(task.id, now_ms())
     return f"Closed task #{task.id}, {task.title}."
+
+
+def task_link(
+    session_id: str, task_id: int, external_ref: str, external_url: str | None
+) -> str:
+    """Set or replace the issue the lead's task `task_id` is linked to."""
+    lead = _session_lead(session_id, "task_link")
+    task = _team_task(lead, task_id)
+    if not external_ref.strip():
+        raise ValueError("the external ref is empty")
+    link_task(
+        task.id, external_ref.strip(), (external_url or "").strip() or None
+    )
+    updated = _team_task(lead, task_id)
+    return f"Linked task #{task.id}, {task.title}, to {_external(updated)}."
 
 
 def task_assign(session_id: str, task_id: int, member: str) -> str:
