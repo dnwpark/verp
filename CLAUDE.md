@@ -148,7 +148,7 @@ Teams of pi agents (design: `teams.md` in the verp-design notes). A team has one
 - `waiting_confirmation` — an extension dialog is waiting for the user, eg. `team_spawn`'s confirmation (pi's `ui_prompt_start` / `ui_prompt_end`)
 - `paused` — manually set via the monitor (`p`) to de-emphasize idle agents
 
-Agents can be **pinned** via the monitor (`P`) to sort them to the top. Pinned agents are visually distinguished by bold text on their session ID, directory, and status. Pinning does not affect agent status or `updated_at`.
+Agents can be **pinned** via the monitor (`P`, in either view) to sort them to the top, or in the Teams view to the top of their team, under the lead. Pinned agents are visually distinguished by bold text on their session ID, directory, and status. Pinning does not affect agent status or `updated_at`.
 
 ## Agent kind values
 

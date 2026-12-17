@@ -285,3 +285,47 @@ def test_pause_in_teams_view(monkeypatch: pytest.MonkeyPatch) -> None:
     monitor._toggle_paused()
     assert len(changes) == 2
     assert monitor._message == "lead isn't running"
+
+
+def test_pin_in_teams_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    import verp.monitor as monitor_module
+
+    pinned: list[str] = []
+    monkeypatch.setattr(monitor_module, "toggle_agent_pin", pinned.append)
+    members = [
+        _member(1, 1, "lead", MemberRole.LEAD),
+        _member(2, 1, "alpha"),
+        _member(3, 1, "zeta"),
+    ]
+    zeta = _agent("s3", AgentStatus.WAITING_PROMPT)
+    agents = [
+        _agent("s1", AgentStatus.WAITING_PROMPT),
+        _agent("s2", AgentStatus.WAITING_PROMPT),
+        zeta,
+    ]
+
+    def order() -> list[str]:
+        rows = team_tree_rows(TEAMS[:1], members, agents)
+        return [r.member.name for r in rows if isinstance(r, MemberRow)]
+
+    assert order() == ["lead", "alpha", "zeta"]
+    # Pinned agents go to the top of their team, under the lead.
+    zeta.pinned = True
+    assert order() == ["lead", "zeta", "alpha"]
+
+    monitor = AgentMonitor()
+    monitor._view = "teams"
+    monitor._team_rows = team_tree_rows(TEAMS[:1], members, agents)
+    monitor._selected = 1
+    monitor._toggle_pin()
+    assert pinned == ["s3"]
+    # Its name and status are bold, and nobody else's are.
+    rendered = monitor._render_teams()
+    names = {
+        t.strip(): st
+        for st, t, *_ in rendered
+        if t.strip() in ("alpha", "zeta")
+    }
+    assert "bold" in names["zeta"] and "bold" not in names["alpha"]
+    statuses = [st for st, t, *_ in rendered if t == "waiting_prompt"]
+    assert sum("bold" in st for st in statuses) == 1

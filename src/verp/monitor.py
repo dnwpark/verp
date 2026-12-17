@@ -204,8 +204,9 @@ def team_tree_rows(
     tasks: list[TaskInfo] | None = None,
     show_tasks: bool = False,
 ) -> list[TeamRow | MemberRow | TaskRow]:
-    """Teams view rows: each team, then its members (lead first, archived
-    last), then its open tasks if `show_tasks`, then its subteams."""
+    """Teams view rows: each team, then its members (lead first, then
+    pinned agents, archived last), then its open tasks if `show_tasks`, then
+    its subteams."""
     by_session = {a.session_id: a for a in agents}
     tasks = tasks or []
     names = {m.id: m.name for m in members}
@@ -218,6 +219,10 @@ def team_tree_rows(
             key=lambda m: (
                 m.archived_at is not None,
                 m.role != MemberRole.LEAD,
+                not (
+                    m.session_id in by_session
+                    and by_session[m.session_id].pinned
+                ),
                 m.name,
             ),
         ):
@@ -442,16 +447,21 @@ class AgentMonitor:
             archived = r.member.archived_at is not None
             stopped = r.agent is None or archived
             dim = "fg:grey " if stopped else ""
+            bold = "bold " if r.agent is not None and r.agent.pinned else ""
 
             mark = "★ " if r.member.role == MemberRole.LEAD else "  "
             name = f"{'  ' * r.depth}{mark}{r.member.name}"
-            result.append((row + dim, f"  {name}", handler))
+            result.append((row + dim + bold, f"  {name}", handler))
             result.append((row, " " * (name_w - len(name) + 2), handler))
 
             dir_parts = _format_directory(directory(r))
             for style, text in dir_parts:
                 result.append(
-                    (row + ("fg:grey" if stopped else style), text, handler)
+                    (
+                        row + bold + ("fg:grey" if stopped else style),
+                        text,
+                        handler,
+                    )
                 )
             dir_len = sum(len(t) for _, t in dir_parts)
             result.append((row, " " * (dir_w - dir_len + 2), handler))
@@ -470,7 +480,7 @@ class AgentMonitor:
                 if label and r.agent is not None
                 else ""
             )
-            cells = [(status_str, status_w, status_style)]
+            cells = [(status_str, status_w, bold + status_style)]
             if source_w:
                 cells.append((label, source_w, source_style))
             cells.append((age(r), age_w, "fg:grey"))
@@ -586,8 +596,7 @@ class AgentMonitor:
 
         @kb.add("P", filter=browsing)
         def _pin(event: KeyPressEvent) -> None:
-            if self._view == "agents":
-                self._toggle_pin()
+            self._toggle_pin()
 
         @kb.add("delete", filter=browsing)
         def _delete(event: KeyPressEvent) -> None:
@@ -701,9 +710,9 @@ class AgentMonitor:
         set_agent_status_by_session(agent.session_id, new_status)
 
     def _toggle_pin(self) -> None:
-        if self._selected is None or self._selected >= len(self._agents):
+        agent = self._selected_agent()
+        if agent is None:
             return
-        agent = self._agents[self._selected]
         toggle_agent_pin(agent.session_id)
 
     def _resume_selected(self) -> None:
