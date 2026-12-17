@@ -104,7 +104,7 @@ The monitor shows every running agent with its directory, status and last activi
 | `Esc` | Clear the selection |
 | `a` | Add the selected agent to a team |
 | `p` | Pause or unpause the selected agent or team member |
-| `P` | Pin or unpin the selected agent |
+| `P` | Pin or unpin the selected agent or team member |
 | `Delete` | Clear the selected agent |
 | `r` | Start the selected team member |
 | `i` | Read the selected team member's messages |
