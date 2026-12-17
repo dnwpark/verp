@@ -370,10 +370,16 @@ def cmd_internal_pi_team_create_subteam(
     )
 
 
-def cmd_internal_pi_team_retire(session_id: str, member: str) -> int:
-    from verp.runner import team_retire
+def cmd_internal_pi_team_retire(
+    session_id: str, member: str, delete_project: bool, check: bool
+) -> int:
+    from verp.runner import team_retire, team_retire_check
 
-    return _task_command(lambda: team_retire(session_id, member))
+    if check:
+        return _task_command(lambda: team_retire_check(session_id, member))
+    return _task_command(
+        lambda: team_retire(session_id, member, delete_project)
+    )
 
 
 def cmd_internal_pi_team_compact(

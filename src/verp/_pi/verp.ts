@@ -1010,9 +1010,11 @@ export default function (pi: ExtensionAPI) {
     title: string,
     summary: string,
     what: string,
+    always = false,
   ) {
-    // `verp config team.confirm_spawn false` turns the confirmation off.
-    if (!ctx.hasUI || teamState?.confirm_spawn === false) return null;
+    // `verp config team.confirm_spawn false` turns the confirmation off,
+    // except for confirmations that ask `always`.
+    if (!ctx.hasUI || (!always && teamState?.confirm_spawn === false)) return null;
     if (await ctx.ui.confirm(title, summary)) return null;
     const reason = await ctx.ui.input("Why not? This goes back to the lead.", "optional");
     const why = reason?.trim() ? ` Their reason: ${reason.trim()}` : "";
@@ -1194,19 +1196,59 @@ export default function (pi: ExtensionAPI) {
     name: "team_retire",
     label: "Team retire",
     description:
-      "Finish with one of your members: stop it if it's running and remove it from the team. Its project, branch and pull requests stay, for review or merge. Its conversation stays in history, and team_history still shows your messages with it. Given a subteam's lead, it retires the whole subteam, with its members and any subteams below it.",
+      "Finish with one of your members: stop it if it's running and remove it from the team. Its project, branch and pull requests stay, for review or merge, unless you ask to delete the project. Its conversation stays in history, and team_history still shows your messages with it. Given a subteam's lead, it retires the whole subteam, with its members and any subteams below it.",
     promptSnippet: "Retire a team member whose work is done",
     promptGuidelines: [
       "Retire a member once its work is done, eg. its pull requests are merged, or when it's no longer needed. Reassign or close its open tasks first.",
+      "Use delete_project only once the member's pull requests are merged or the user has said to drop its work. The user confirms first. verp keeps the project anyway if anything in it would be lost, or if it's shared.",
+      "If the user declines, follow their reason. Don't try again with the same request.",
     ],
     defaultActive: false,
     parameters: Type.Object({
       member: Type.String({
         description: "The member's name, eg. docs, or its address, eg. platform/docs",
       }),
+      delete_project: Type.Optional(
+        Type.Boolean({
+          description:
+            "Also delete the member's project, with its worktrees and branch. Not for subteams.",
+        }),
+      ),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      return taskCommand("team_retire", [], [params.member], sessionId(ctx), signal);
+      const run = async (flags: string[]) => {
+        const result = await pi.exec(
+          "verp",
+          ["_pi", "team_retire", ...flags, "--", sessionId(ctx), params.member],
+          { signal, timeout: 60_000 },
+        );
+        if (result.code !== 0) {
+          throw new Error(result.stderr.trim() || "verp _pi team_retire failed");
+        }
+        return result.stdout.trim();
+      };
+      if (params.delete_project) {
+        const check = JSON.parse(await run(["--check"]));
+        // When the project can't be deleted, team_retire keeps it and says
+        // why, so there's nothing to confirm.
+        if (check.project) {
+          const declined = await askUser(
+            ctx,
+            "Retire a member and delete its project?",
+            [
+              `Member: ${params.member}`,
+              `Project: ${check.project} (${check.path})`,
+              `Repos: ${check.repos.join(", ") || "none"}`,
+              `The local branch ${check.branch} is deleted from each repo. It has no uncommitted or unpushed work, and the branch on origin stays.`,
+            ].join("\n"),
+            `retire ${params.member} and delete its project`,
+            true,
+          );
+          if (declined) return declined;
+        }
+      }
+      const text = await run(params.delete_project ? ["--delete-project"] : []);
+      return { content: [{ type: "text" as const, text }], details: {} };
     },
   });
 

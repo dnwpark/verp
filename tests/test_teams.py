@@ -1958,3 +1958,93 @@ def test_members_and_subteams_cannot_share_an_address(
     )
     assert sub.returncode == 1
     assert "'platform/docs' is already a member of platform" in sub.stderr
+
+
+def test_team_retire_deletes_the_project(verp: Verp, tmp_path: Path) -> None:
+    work: Path = verp.work  # type: ignore[attr-defined]
+    assert verp("team", "new", "platform").returncode == 0
+    lead = _lead_session(verp)
+    env = _spawning_tmux(tmp_path, work.parent / "data")
+    assert (
+        verp(
+            "_pi",
+            "team_spawn",
+            "--brief",
+            "b",
+            "--",
+            lead,
+            "api",
+            extra_env=env,
+        ).returncode
+        == 0
+    )
+    project = work / "platform" / "api"
+    check = json.loads(
+        verp("_pi", "team_retire", "--check", "--", lead, "api").stdout
+    )
+    assert check["project"] == "platform/api"
+    assert check["path"] == str(project)
+
+    # Anything that would be lost keeps the project.
+    (project / "notes.txt").write_text("x")
+    check = json.loads(
+        verp("_pi", "team_retire", "--check", "--", lead, "api").stdout
+    )
+    assert check == {
+        "problem": "platform/api has work that would be lost: non-repo file: notes.txt"
+    }
+    (project / "notes.txt").unlink()
+
+    # So does sharing it with another member.
+    _start(verp, "abc-1")
+    with _db(verp) as conn:
+        conn.execute(
+            "UPDATE agents SET directory = ? WHERE session_id = 'abc-1'",
+            (str(project),),
+        )
+    assert (
+        verp("team", "attach", "platform", "abc-1", "--name", "pair").returncode
+        == 0
+    )
+    with _db(verp) as conn:
+        conn.execute(
+            "UPDATE members SET cwd = ? WHERE name = 'pair'", (str(project),)
+        )
+    check = json.loads(
+        verp("_pi", "team_retire", "--check", "--", lead, "api").stdout
+    )
+    assert check == {"problem": "other members work in platform/api"}
+    assert verp("team", "detach", "platform/pair").returncode == 0
+
+    result = verp("_pi", "team_retire", "--delete-project", "--", lead, "api")
+    assert result.returncode == 0, result.stderr
+    assert (
+        result.stdout.strip()
+        == "Retired platform/api and deleted its project platform/api."
+    )
+    assert not project.exists()
+    assert "platform/api" not in verp("list").stdout
+
+    # Leads' projects and subteams are never deleted this way.
+    assert (
+        verp(
+            "_pi", "team_create_subteam", "--", lead, "ua", "b", extra_env=env
+        ).returncode
+        == 0
+    )
+    refused = verp(
+        "_pi", "team_retire", "--delete-project", "--", lead, "ua/lead"
+    )
+    assert refused.returncode == 1 and "`verp team delete`" in refused.stderr
+    with _db(verp) as conn:
+        conn.execute(
+            "UPDATE members SET cwd = ? WHERE name = 'pair'",
+            (str(work / "platform" / "_"),),
+        )
+        conn.execute(
+            "UPDATE members SET archived_at = NULL WHERE name = 'pair'"
+        )
+    check = json.loads(
+        verp("_pi", "team_retire", "--check", "--", lead, "pair").stdout
+    )
+    assert check == {"problem": "platform/_ is a lead's project"}

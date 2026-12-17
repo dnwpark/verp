@@ -2,6 +2,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -419,14 +420,12 @@ def cmd_delete() -> int:
     return delete_project_interactively(project_info)
 
 
-def delete_project_interactively(project_info: ProjectInfo) -> int:
-    """Show what would be lost, ask, and delete the project's worktrees,
-    branches and directory."""
-    name = project_info.name
+def project_loss_warnings(project_info: ProjectInfo) -> list[str]:
+    """What deleting the project would lose: uncommitted changes, unpushed
+    commits and files that aren't part of a repo."""
     project_dir = Path(project_info.path)
     branch = project_info.branch
     repos = project_info.repos
-
     warnings = []
 
     for repo in repos:
@@ -458,7 +457,51 @@ def delete_project_interactively(project_info: ProjectInfo) -> int:
         if entry.name not in known:
             kind = "directory" if entry.is_dir() else "file"
             warnings.append(f"non-repo {kind}: {entry.name}")
+    return warnings
 
+
+def remove_project(
+    project_info: ProjectInfo, keep_going: Callable[[str], bool]
+) -> bool:
+    """Delete the project's worktrees, branches and directory. On a failed
+    git step, `keep_going` gets the error and says whether to carry on.
+    Returns False if it stopped."""
+    project_dir = Path(project_info.path)
+    branch = project_info.branch
+    for repo in project_info.repos:
+        wt = project_dir / repo
+        rp = REPO_DIR / repo
+        if wt.is_dir():
+            with repo_lock(rp):
+                result = worktree_remove(rp, wt)
+            if result.returncode != 0 and not keep_going(
+                f"failed to remove worktree for {repo}: {result.stderr.strip()}"
+            ):
+                return False
+        with repo_lock(rp):
+            deleted = (
+                branch_delete(rp, branch) if branch_exists(rp, branch) else None
+            )
+        if (
+            deleted is not None
+            and deleted.returncode != 0
+            and not keep_going(
+                f"failed to delete branch {branch} in {repo}:"
+                f" {deleted.stderr.strip()}"
+            )
+        ):
+            return False
+
+    subprocess.run(["rm", "-rf", str(project_dir)], check=True)
+    delete_project(project_info.name)
+    return True
+
+
+def delete_project_interactively(project_info: ProjectInfo) -> int:
+    """Show what would be lost, ask, and delete the project's worktrees,
+    branches and directory."""
+    name = project_info.name
+    warnings = project_loss_warnings(project_info)
     if warnings:
         print(f"project '{name}' has changes:")
         for w in warnings:
@@ -471,33 +514,12 @@ def delete_project_interactively(project_info: ProjectInfo) -> int:
         print("aborted")
         return 1
 
-    for repo in repos:
-        wt = project_dir / repo
-        rp = REPO_DIR / repo
-        if wt.is_dir():
-            with repo_lock(rp):
-                result = worktree_remove(rp, wt)
-            if result.returncode != 0:
-                err(
-                    f"failed to remove worktree for {repo}: {result.stderr.strip()}"
-                )
-                answer = input("keep going? [y/N] ").strip().lower()
-                if answer != "y":
-                    return 1
-        with repo_lock(rp):
-            deleted = (
-                branch_delete(rp, branch) if branch_exists(rp, branch) else None
-            )
-        if deleted is not None and deleted.returncode != 0:
-            err(
-                f"failed to delete branch {branch} in {repo}: {deleted.stderr.strip()}"
-            )
-            answer = input("keep going? [y/N] ").strip().lower()
-            if answer != "y":
-                return 1
+    def keep_going(error: str) -> bool:
+        err(error)
+        return input("keep going? [y/N] ").strip().lower() == "y"
 
-    subprocess.run(["rm", "-rf", str(project_dir)], check=True)
-    delete_project(name)
+    if not remove_project(project_info, keep_going):
+        return 1
     print(f"deleted '{name}'")
     return 0
 

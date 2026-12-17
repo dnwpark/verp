@@ -349,6 +349,16 @@ def main() -> None:
     p_pi_team_retire = pi_sub.add_parser("team_retire")
     p_pi_team_retire.add_argument("session_id")
     p_pi_team_retire.add_argument("member")
+    p_pi_team_retire.add_argument(
+        "--delete-project",
+        action="store_true",
+        help="also delete the member's project if nothing would be lost",
+    )
+    p_pi_team_retire.add_argument(
+        "--check",
+        action="store_true",
+        help="only say whether the project can be deleted, as JSON",
+    )
     p_pi_team_compact = pi_sub.add_parser("team_compact")
     p_pi_team_compact.add_argument("session_id")
     p_pi_team_compact.add_argument("member")
@@ -586,7 +596,14 @@ def main() -> None:
                 )
             )
         elif args.pi_command == "team_retire":
-            sys.exit(cmd_internal_pi_team_retire(args.session_id, args.member))
+            sys.exit(
+                cmd_internal_pi_team_retire(
+                    args.session_id,
+                    args.member,
+                    args.delete_project,
+                    args.check,
+                )
+            )
         elif args.pi_command == "team_compact":
             sys.exit(
                 cmd_internal_pi_team_compact(

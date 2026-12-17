@@ -2,6 +2,7 @@
 one window per member, on verp's own tmux server (`tmux -L verp`) so they
 stay apart from your own tmux sessions."""
 
+import json
 import os
 import shutil
 import signal
@@ -13,6 +14,7 @@ from pathlib import Path
 from verp.db import (
     AgentInfo,
     MemberInfo,
+    ProjectInfo,
     TeamInfo,
     TerminalInfo,
     all_members,
@@ -400,8 +402,69 @@ def team_create_subteam(
     return f"{created} Sent it the brief. Its reply will arrive as a message."
 
 
-def team_retire(session_id: str, member: str) -> str:
-    """Stop a member if it's running and archive it. Its project stays."""
+def _deletable_project(target: MemberInfo) -> ProjectInfo | str:
+    """The project `target` works in, if deleting it loses nothing and
+    takes nothing from anyone else, or why it can't be deleted."""
+    from verp.commands import project_loss_warnings
+    from verp.member_status import _project_for
+    from verp.teams import LEAD_PROJECT_SEGMENT
+
+    project = _project_for(Path(target.cwd))
+    if project is None:
+        return f"{target.cwd} isn't in a verp project"
+    if project.name.rsplit("/", 1)[-1] == LEAD_PROJECT_SEGMENT:
+        return f"{project.name} is a lead's project"
+    others = [
+        m
+        for m in all_members()
+        if m.id != target.id
+        and (
+            Path(m.cwd) == Path(project.path)
+            or Path(m.cwd).is_relative_to(project.path)
+        )
+    ]
+    if others:
+        return f"other members work in {project.name}"
+    warnings = project_loss_warnings(project)
+    if warnings:
+        return f"{project.name} has work that would be lost: " + "; ".join(
+            warnings
+        )
+    return project
+
+
+def team_retire_check(session_id: str, member: str) -> str:
+    """Whether team_retire can delete the member's project, as JSON: the
+    project, for the user to confirm, or the problem."""
+    from verp.db import MemberRole
+
+    lead = _session_lead(session_id, "team_retire")
+    target = _find_reachable(lead, member, all_members())
+    if target.role == MemberRole.LEAD:
+        raise ValueError(
+            f"{_addresses()[target.id]} leads a subteam, and team_retire"
+            " doesn't delete subteams' projects. Ask the user to use"
+            " `verp team delete`."
+        )
+    project = _deletable_project(target)
+    if isinstance(project, str):
+        return json.dumps({"problem": project})
+    return json.dumps(
+        {
+            "project": project.name,
+            "path": project.path,
+            "branch": project.branch,
+            "repos": project.repos,
+        }
+    )
+
+
+def team_retire(
+    session_id: str, member: str, delete_project: bool = False
+) -> str:
+    """Stop a member if it's running and archive it. Its project stays,
+    unless `delete_project` and deleting it loses nothing."""
+    from verp.commands import remove_project
     from verp.db import MemberRole, archive_member, team_tasks
     from verp.time import now_ms
 
@@ -409,6 +472,11 @@ def team_retire(session_id: str, member: str) -> str:
     target = _find_reachable(lead, member, all_members())
     address = _addresses()[target.id]
     if target.role == MemberRole.LEAD:
+        if delete_project:
+            raise ValueError(
+                f"{address} leads a subteam, and team_retire doesn't delete"
+                " subteams' projects. Ask the user to use `verp team delete`."
+            )
         return _retire_subteam(target, address)
     if stop_member(target):
         # Give pi a moment to shut down and reply to any open message.
@@ -417,6 +485,29 @@ def team_retire(session_id: str, member: str) -> str:
             time.sleep(0.3)
     archive_member(target.id, now_ms())
     result = f"Retired {address}. Its project {target.cwd} stays for review or merge."
+    if delete_project:
+        # Checked again now that the member has stopped, in case it wrote
+        # something on the way out.
+        project = _deletable_project(target)
+        errors: list[str] = []
+
+        def stop(error: str) -> bool:
+            errors.append(error)
+            return False
+
+        if isinstance(project, str):
+            result = (
+                f"Retired {address}, but kept its project, since {project}."
+            )
+        elif remove_project(project, stop):
+            result = (
+                f"Retired {address} and deleted its project {project.name}."
+            )
+        else:
+            result = (
+                f"Retired {address}, but deleting its project {project.name}"
+                f" failed: {errors[0]}"
+            )
     open_tasks = [
         t
         for t in team_tasks(lead.team_id)
