@@ -217,6 +217,42 @@ def _attached_client(session: str) -> tuple[str, TerminalInfo | None] | None:
     return latest[1], None if app is None else TerminalInfo(app=app, data={})
 
 
+def _report_directory(tty: str, directory: str) -> None:
+    """Tell the terminal on `tty` that its current directory is `directory`,
+    with OSC 7, as shells do after `cd`. Terminals that support it start
+    new tabs, windows and splits there, and the others ignore it."""
+    import socket
+    from urllib.parse import quote
+
+    url = f"file://{socket.gethostname()}{quote(directory)}"
+    try:
+        with open(tty, "w") as f:
+            f.write(f"\x1b]7;{url}\x1b\\")
+    except OSError:
+        pass
+
+
+_ATTACH_WAIT = 10.0
+
+
+def _report_directory_once_attached(session: str, directory: str) -> None:
+    """Report `directory` to the first terminal that attaches to `session`,
+    waiting up to `_ATTACH_WAIT` seconds, in the background. The thread
+    isn't a daemon, so a CLI caller waits for it before exiting."""
+    import threading
+
+    def wait() -> None:
+        deadline = time.monotonic() + _ATTACH_WAIT
+        while time.monotonic() < deadline:
+            client = _attached_client(session)
+            if client is not None:
+                _report_directory(client[0], directory)
+                return
+            time.sleep(0.2)
+
+    threading.Thread(target=wait).start()
+
+
 def _attach_argv(window: str) -> list[str]:
     """The attach command for a new terminal window, which may not have the
     user's PATH, and may be opened from inside tmux."""
@@ -257,12 +293,15 @@ def focus_agent(
         if focus_by_tty(tty, terminal=agent.terminal):
             return None
         return "couldn't focus the agent's terminal"
-    client = _attached_client(window.split(":", 1)[0])
+    session = window.split(":", 1)[0]
+    client = _attached_client(session)
     if client is None:
         if open_terminal(_attach_argv(window), opener, agent.directory):
+            _report_directory_once_attached(session, agent.directory)
             return None
         return f"not open in a terminal: {attach_command(window)}"
     _tmux("select-window", "-t", window)
+    _report_directory(client[0], agent.directory)
     if focus_by_tty(client[0], terminal=client[1]):
         return None
     return f"couldn't focus the terminal attached to {window}"
