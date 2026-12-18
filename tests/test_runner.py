@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,12 @@ def _stub_focus(monkeypatch: pytest.MonkeyPatch, tty: str) -> list[str]:
         events.append(f"open {terminal.app} {' '.join(command)} in {cwd}")
         return True
 
+    # Never write to a real terminal from the tests.
+    monkeypatch.setattr(
+        runner,
+        "_report_directory",
+        lambda tty, directory: events.append(f"cwd {tty} {directory}"),
+    )
     monkeypatch.setattr(focus, "focus_by_tty", focus_by_tty)
     monkeypatch.setattr(focus, "open_terminal", open_terminal)
     return events
@@ -84,7 +91,8 @@ def test_focus_agent_in_tmux_with_a_terminal(
     assert runner.focus_agent(_agent()) is None
     # The most recently active terminal is focused, on the member's window,
     # and tmux's terminfo name says which terminal app it is.
-    assert events == ["focus /dev/ttys009 ghostty"]
+    # It's told the agent's directory, for new tabs and splits.
+    assert events == ["cwd /dev/ttys009 /w", "focus /dev/ttys009 ghostty"]
     calls = (tmux / "tmux.log").read_text().splitlines()
     assert "-L verp select-window -t verp-platform:2" in calls
 
@@ -98,11 +106,19 @@ def test_focus_agent_in_tmux_without_a_terminal(
     )
     assert events == []
 
-    # With a terminal app that verp can open windows in, it opens one.
+    # With a terminal app that verp can open windows in, it opens one, and
+    # tells it the agent's directory once it has attached.
+    monkeypatch.setattr(runner, "_ATTACH_WAIT", 5.0)
     ghostty = TerminalInfo(app="ghostty", data={})
     assert runner.focus_agent(_agent(), opener=ghostty) is None
     assert len(events) == 1
     assert events[0].startswith("open ghostty env -u TMUX ")
+    (tmux / "clients").write_text("100 /dev/ttys010 xterm-ghostty\n")
+    for _ in range(50):
+        if len(events) == 2:
+            break
+        time.sleep(0.1)
+    assert events[1] == "cwd /dev/ttys010 /w"
     # It starts in the agent's directory.
     assert events[0].endswith(" -L verp attach -t verp-platform:2 in /w")
 
@@ -154,3 +170,15 @@ def test_ghostty_spawner(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls[0][4] == ""
     assert spawner.open(["tmux"], "/w/x")
     assert calls[1][4] == "/w/x"
+
+
+def test_report_directory(tmp_path: Path) -> None:
+    import socket
+
+    tty = tmp_path / "tty"
+    tty.write_text("")
+    runner._report_directory(str(tty), "/w/a b")
+    host = socket.gethostname()
+    assert tty.read_text() == f"\x1b]7;file://{host}/w/a%20b\x1b\\"
+    # A TTY that's gone is ignored.
+    runner._report_directory(str(tmp_path / "missing" / "tty"), "/w")
