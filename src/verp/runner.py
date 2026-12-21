@@ -196,9 +196,9 @@ def _tmux_window_for_tty(tty: str) -> str | None:
 _TERMNAME_APPS = {"xterm-ghostty": "ghostty", "xterm-kitty": "kitty"}
 
 
-def _attached_client(session: str) -> tuple[str, TerminalInfo | None] | None:
-    """The TTY of the most recently active terminal attached to `session`,
-    and which terminal app it is, if tmux can tell."""
+def _attached_clients(session: str) -> list[tuple[str, TerminalInfo | None]]:
+    """The TTYs of the terminals attached to `session`, most recently active
+    first, and which terminal app each is, if tmux can tell."""
     result = _tmux(
         "list-clients",
         "-t",
@@ -207,14 +207,17 @@ def _attached_client(session: str) -> tuple[str, TerminalInfo | None] | None:
         "#{client_activity} #{client_tty} #{client_termname}",
     )
     if result.returncode != 0:
-        return None
+        return []
     clients = [line.split(" ") for line in result.stdout.splitlines()]
     clients = [c for c in clients if len(c) >= 2]
-    if not clients:
-        return None
-    latest = max(clients, key=lambda c: int(c[0]) if c[0].isdigit() else 0)
-    app = _TERMNAME_APPS.get(latest[2]) if len(latest) > 2 else None
-    return latest[1], None if app is None else TerminalInfo(app=app, data={})
+    clients.sort(key=lambda c: int(c[0]) if c[0].isdigit() else 0, reverse=True)
+    found: list[tuple[str, TerminalInfo | None]] = []
+    for c in clients:
+        app = _TERMNAME_APPS.get(c[2]) if len(c) > 2 else None
+        found.append(
+            (c[1], None if app is None else TerminalInfo(app=app, data={}))
+        )
+    return found
 
 
 def _report_directory(tty: str, directory: str) -> None:
@@ -235,18 +238,21 @@ def _report_directory(tty: str, directory: str) -> None:
 _ATTACH_WAIT = 10.0
 
 
-def _report_directory_once_attached(session: str, directory: str) -> None:
-    """Report `directory` to the first terminal that attaches to `session`,
-    waiting up to `_ATTACH_WAIT` seconds, in the background. The thread
-    isn't a daemon, so a CLI caller waits for it before exiting."""
+def _report_directory_once_attached(
+    session: str, directory: str, before: set[str]
+) -> None:
+    """Report `directory` to the first terminal that attaches to `session`
+    other than those on the TTYs in `before`, waiting up to `_ATTACH_WAIT`
+    seconds, in the background. The thread isn't a daemon, so a CLI caller
+    waits for it before exiting."""
     import threading
 
     def wait() -> None:
         deadline = time.monotonic() + _ATTACH_WAIT
         while time.monotonic() < deadline:
-            client = _attached_client(session)
-            if client is not None:
-                _report_directory(client[0], directory)
+            new = [c for c in _attached_clients(session) if c[0] not in before]
+            if new:
+                _report_directory(new[0][0], directory)
                 return
             time.sleep(0.2)
 
@@ -277,9 +283,10 @@ def focus_agent(
     for the user, eg. the command to attach to its tmux window.
 
     An agent in verp's tmux has a pane's TTY, which no terminal focuser
-    knows. Its window is selected instead, and the terminal attached to its
-    session is focused. If none is attached, a new window of `opener`, the
-    caller's terminal app, is opened on it where verp knows how.
+    knows. Its window is selected instead, and the most recently active
+    terminal attached to its session that can be focused is. If none is
+    attached or none can be focused, a new window of `opener`, the caller's
+    terminal app, is opened on it where verp knows how.
     """
     from verp.focus import focus_by_tty, open_terminal, pid_to_tty
 
@@ -294,17 +301,21 @@ def focus_agent(
             return None
         return "couldn't focus the agent's terminal"
     session = window.split(":", 1)[0]
-    client = _attached_client(session)
-    if client is None:
-        if open_terminal(_attach_argv(window), opener, agent.directory):
-            _report_directory_once_attached(session, agent.directory)
+    clients = _attached_clients(session)
+    if clients:
+        _tmux("select-window", "-t", window)
+    # A client can outlive its terminal window, so if none can be focused,
+    # open a new window as if none were attached.
+    for tty, terminal in clients:
+        if focus_by_tty(tty, terminal=terminal):
+            _report_directory(tty, agent.directory)
             return None
-        return f"not open in a terminal: {attach_command(window)}"
-    _tmux("select-window", "-t", window)
-    _report_directory(client[0], agent.directory)
-    if focus_by_tty(client[0], terminal=client[1]):
+    if open_terminal(_attach_argv(window), opener, agent.directory):
+        _report_directory_once_attached(
+            session, agent.directory, {tty for tty, _ in clients}
+        )
         return None
-    return f"couldn't focus the terminal attached to {window}"
+    return f"not open in a terminal: {attach_command(window)}"
 
 
 def team_spawn(
