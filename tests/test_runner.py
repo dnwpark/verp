@@ -42,15 +42,18 @@ def tmux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def _stub_focus(monkeypatch: pytest.MonkeyPatch, tty: str) -> list[str]:
+def _stub_focus(
+    monkeypatch: pytest.MonkeyPatch, tty: str, unfocusable: set[str] = set()
+) -> list[str]:
     """Stub the TTY lookup, the focusers and the openers. Returns what
-    happened, eg. `focus /dev/ttys009 ghostty` or `open ghostty <command>`."""
+    happened, eg. `focus /dev/ttys009 ghostty` or `open ghostty <command>`.
+    Terminals on the TTYs in `unfocusable` can't be focused."""
     events: list[str] = []
     monkeypatch.setattr(focus, "pid_to_tty", lambda pid: tty)
 
     def focus_by_tty(tty: str, terminal: TerminalInfo | None = None) -> bool:
         events.append(f"focus {tty} {terminal.app if terminal else None}")
-        return True
+        return tty not in unfocusable
 
     def open_terminal(
         command: list[str],
@@ -92,7 +95,7 @@ def test_focus_agent_in_tmux_with_a_terminal(
     # The most recently active terminal is focused, on the member's window,
     # and tmux's terminfo name says which terminal app it is.
     # It's told the agent's directory, for new tabs and splits.
-    assert events == ["cwd /dev/ttys009 /w", "focus /dev/ttys009 ghostty"]
+    assert events == ["focus /dev/ttys009 ghostty", "cwd /dev/ttys009 /w"]
     calls = (tmux / "tmux.log").read_text().splitlines()
     assert "-L verp select-window -t verp-platform:2" in calls
 
@@ -182,3 +185,57 @@ def test_report_directory(tmp_path: Path) -> None:
     assert tty.read_text() == f"\x1b]7;file://{host}/w/a%20b\x1b\\"
     # A TTY that's gone is ignored.
     runner._report_directory(str(tmp_path / "missing" / "tty"), "/w")
+
+
+def test_focus_agent_skips_clients_without_a_window(
+    tmux: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A client can outlive its terminal window. The next one is tried, and
+    # if none can be focused, a new window is opened.
+    (tmux / "clients").write_text(
+        "100 /dev/ttys008 xterm-ghostty\n300 /dev/ttys009 xterm-ghostty\n"
+    )
+    events = _stub_focus(monkeypatch, "/dev/ttys005", {"/dev/ttys009"})
+    assert runner.focus_agent(_agent()) is None
+    assert events == [
+        "focus /dev/ttys009 ghostty",
+        "focus /dev/ttys008 ghostty",
+        "cwd /dev/ttys008 /w",
+    ]
+
+    events = _stub_focus(
+        monkeypatch, "/dev/ttys005", {"/dev/ttys008", "/dev/ttys009"}
+    )
+    monkeypatch.setattr(runner, "_ATTACH_WAIT", 5.0)
+    ghostty = TerminalInfo(app="ghostty", data={})
+    assert runner.focus_agent(_agent(), opener=ghostty) is None
+    assert events[2].startswith("open ghostty env -u TMUX ")
+    # The directory goes to the new window's client, not the stale ones.
+    (tmux / "clients").write_text(
+        "100 /dev/ttys008 xterm-ghostty\n300 /dev/ttys009 xterm-ghostty\n"
+        "50 /dev/ttys010 xterm-ghostty\n"
+    )
+    for _ in range(50):
+        if len(events) == 4:
+            break
+        time.sleep(0.1)
+    assert events[3] == "cwd /dev/ttys010 /w"
+
+
+def test_terminal_focuser_reports_whether_it_found_the_tab(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from verp.focus._focusers import _macos
+
+    answer = "missing"
+
+    def run(
+        argv: list[str], **kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, stdout=f"{answer}\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    # The script succeeds either way, so only its answer counts.
+    assert not _macos._focus_via_osascript("/dev/ttys009")
+    answer = "found"
+    assert _macos._focus_via_osascript("/dev/ttys009")

@@ -6,7 +6,11 @@ def _focus_via_osascript(tty: str) -> bool:
     # (e.g. minimized or special) can raise -1728 ("Can't get every tab"),
     # which would otherwise abort the whole script before reaching the
     # window we want.
+    # It says whether it found the tab, since a script that finds nothing
+    # still succeeds. It leaves Terminal alone if it isn't running, since
+    # `tell` would launch it.
     script = f"""
+if application "Terminal" is not running then return "missing"
 tell application "Terminal"
     repeat with w in windows
         try
@@ -15,20 +19,22 @@ tell application "Terminal"
                     set selected of t to true
                     set index of w to 1
                     activate
-                    return
+                    return "found"
                 end if
             end repeat
         end try
     end repeat
 end tell
+return "missing"
 """
     try:
         result = subprocess.run(
             ["osascript", "-e", script],
             capture_output=True,
+            text=True,
             check=False,
         )
-        return result.returncode == 0
+        return result.returncode == 0 and result.stdout.strip() == "found"
     except OSError:
         return False
 
