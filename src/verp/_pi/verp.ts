@@ -11,8 +11,9 @@
 import type {
   ExtensionAPI,
   ExtensionContext,
+  Theme,
 } from "@earendil-works/pi-coding-agent";
-import { Box, matchesKey, Text, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { execFileSync } from "node:child_process";
 import { existsSync, unlinkSync } from "node:fs";
@@ -1030,49 +1031,22 @@ export default function (pi: ExtensionAPI) {
   // Creating members and subteams waits for the user's confirmation in the
   // lead's terminal. Returns the tool result to give the lead if the user
   // declines, with their reason.
-  // A confirmation whose text scrolls, since a brief can be longer than the
-  // screen and pi's confirm dialog can't scroll. Falls back to confirm
-  // outside the TUI.
-  async function confirmScrollable(ctx: ExtensionContext, title: string, text: string) {
-    if (ctx.mode !== "tui") return ctx.ui.confirm(title, text);
-    return ctx.ui.custom<boolean>((tui, theme, _keybindings, done) => {
-      let top = 0;
-      return {
-        render(width: number): string[] {
-          const inner = Math.max(width - 2, 10);
-          const body = text.split("\n").flatMap((line) => wrapTextWithAnsi(line, inner));
-          // Leave room for the rest of pi's screen and the dialog's own lines.
-          const height = Math.max(5, tui.terminal.rows - 10);
-          const maxTop = Math.max(0, body.length - height);
-          top = Math.min(Math.max(top, 0), maxTop);
-          const shown = body.slice(top, top + height);
-          const position =
-            body.length > height
-              ? `lines ${top + 1}-${top + shown.length} of ${body.length} · ↑↓ scroll · space/b page · `
-              : "";
-          return [
-            theme.fg("accent", theme.bold(title)),
-            "",
-            ...shown.map((line) => ` ${line}`),
-            "",
-            theme.fg("dim", `${position}y/enter approve · n/esc decline`),
-          ].map((line) => truncateToWidth(line, width));
-        },
-        handleInput(data: string): void {
-          const page = Math.max(5, tui.terminal.rows - 10) - 1;
-          // pi keeps PageUp and PageDown, so pages use less's keys.
-          if (matchesKey(data, "up") || data === "k") top -= 1;
-          else if (matchesKey(data, "down") || data === "j") top += 1;
-          else if (data === "b") top -= page;
-          else if (matchesKey(data, "space")) top += page;
-          else if (data === "y" || data === "Y" || matchesKey(data, "enter")) return done(true);
-          else if (data === "n" || data === "N" || matchesKey(data, "escape")) return done(false);
-          else return;
-          tui.requestRender();
-        },
-        invalidate(): void {},
-      };
-    });
+  // Confirmations stay short. The brief they ask about is shown in full in
+  // the tool's row (`renderRequest`), where the transcript scrolls.
+  const BRIEF_ABOVE = "The full brief is shown above. PgUp and PgDn scroll.";
+
+  function renderRequest(
+    toolName: string,
+    args: { name?: string; repos?: string[]; brief?: string; task?: number },
+    theme: Theme,
+  ) {
+    const lines = [
+      theme.fg("toolTitle", theme.bold(`${toolName} ${args.name ?? ""}`)),
+      theme.fg("dim", `repos: ${args.repos?.length ? args.repos.join(", ") : "none"}`),
+    ];
+    if (args.task !== undefined) lines.push(theme.fg("dim", `task: #${args.task}`));
+    if (args.brief) lines.push("", args.brief);
+    return new Text(lines.join("\n"), 0, 0);
   }
 
   async function askUser(
@@ -1083,7 +1057,7 @@ export default function (pi: ExtensionAPI) {
   ) {
     // `verp config team.confirm_spawn false` turns the confirmation off.
     if (!ctx.hasUI || teamState?.confirm_spawn === false) return null;
-    if (await confirmScrollable(ctx, title, summary)) return null;
+    if (await ctx.ui.confirm(title, summary)) return null;
     const reason = await ctx.ui.input("Why not? This goes back to the lead.", "optional");
     const why = reason?.trim() ? ` Their reason: ${reason.trim()}` : "";
     return {
@@ -1102,6 +1076,9 @@ export default function (pi: ExtensionAPI) {
       "Create a subteam only for work big enough to need several members coordinating, eg. a whole project. Smaller work needs a member, made with team_spawn.",
       "If the user declines, follow their reason. Don't try again with the same request.",
     ],
+    renderCall(args, theme) {
+      return renderRequest("team_create_subteam", args, theme);
+    },
     defaultActive: false,
     parameters: Type.Object({
       name: Type.String({ description: "The subteam's name, eg. user-auth" }),
@@ -1117,8 +1094,7 @@ export default function (pi: ExtensionAPI) {
       const summary = [
         `Subteam: ${team}/${params.name}, led by ${team}/${params.name}/lead`,
         `Repos: ${params.repos.length ? params.repos.join(", ") : "none"}`,
-        "",
-        params.brief,
+        BRIEF_ABOVE,
       ].join("\n");
       const declined = await askUser(
         ctx,
@@ -1150,6 +1126,9 @@ export default function (pi: ExtensionAPI) {
       "Spawn a member for each piece of work that needs its own project. Give it a task with task, so the task records who's doing it, or a brief for work that isn't a task.",
       "If the user declines a spawn, follow their reason. Don't try again with the same request.",
     ],
+    renderCall(args, theme) {
+      return renderRequest("team_spawn", args, theme);
+    },
     defaultActive: false,
     parameters: Type.Object({
       name: Type.String({ description: "The member's name, which is also its project's last segment, eg. docs" }),
@@ -1158,16 +1137,11 @@ export default function (pi: ExtensionAPI) {
       brief: Type.Optional(Type.String({ description: "A brief to send instead of a task" })),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      const work =
-        params.task !== undefined
-          ? `Task #${params.task}`
-          : (params.brief ?? "");
       const team = teamState?.team ?? "the team";
       const summary = [
         `Project: ${team}/${params.name}`,
         `Repos: ${params.repos.length ? params.repos.join(", ") : "none"}`,
-        "",
-        work,
+        params.task !== undefined ? `Task #${params.task}` : BRIEF_ABOVE,
       ].join("\n");
       const declined = await askUser(
         ctx,
