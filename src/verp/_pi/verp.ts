@@ -11,6 +11,7 @@
 import type {
   ExtensionAPI,
   ExtensionContext,
+  Theme,
 } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -1030,6 +1031,24 @@ export default function (pi: ExtensionAPI) {
   // Creating members and subteams waits for the user's confirmation in the
   // lead's terminal. Returns the tool result to give the lead if the user
   // declines, with their reason.
+  // Confirmations stay short. The brief they ask about is shown in full in
+  // the tool's row (`renderRequest`), where the transcript scrolls.
+  const BRIEF_ABOVE = "The full brief is shown above. PgUp and PgDn scroll.";
+
+  function renderRequest(
+    toolName: string,
+    args: { name?: string; repos?: string[]; brief?: string; task?: number },
+    theme: Theme,
+  ) {
+    const lines = [
+      theme.fg("toolTitle", theme.bold(`${toolName} ${args.name ?? ""}`)),
+      theme.fg("dim", `repos: ${args.repos?.length ? args.repos.join(", ") : "none"}`),
+    ];
+    if (args.task !== undefined) lines.push(theme.fg("dim", `task: #${args.task}`));
+    if (args.brief) lines.push("", args.brief);
+    return new Text(lines.join("\n"), 0, 0);
+  }
+
   async function askUser(
     ctx: ExtensionContext,
     title: string,
@@ -1057,6 +1076,9 @@ export default function (pi: ExtensionAPI) {
       "Create a subteam only for work big enough to need several members coordinating, eg. a whole project. Smaller work needs a member, made with team_spawn.",
       "If the user declines, follow their reason. Don't try again with the same request.",
     ],
+    renderCall(args, theme) {
+      return renderRequest("team_create_subteam", args, theme);
+    },
     defaultActive: false,
     parameters: Type.Object({
       name: Type.String({ description: "The subteam's name, eg. user-auth" }),
@@ -1072,8 +1094,7 @@ export default function (pi: ExtensionAPI) {
       const summary = [
         `Subteam: ${team}/${params.name}, led by ${team}/${params.name}/lead`,
         `Repos: ${params.repos.length ? params.repos.join(", ") : "none"}`,
-        "",
-        params.brief.split("\n").slice(0, 12).join("\n"),
+        BRIEF_ABOVE,
       ].join("\n");
       const declined = await askUser(
         ctx,
@@ -1105,6 +1126,9 @@ export default function (pi: ExtensionAPI) {
       "Spawn a member for each piece of work that needs its own project. Give it a task with task, so the task records who's doing it, or a brief for work that isn't a task.",
       "If the user declines a spawn, follow their reason. Don't try again with the same request.",
     ],
+    renderCall(args, theme) {
+      return renderRequest("team_spawn", args, theme);
+    },
     defaultActive: false,
     parameters: Type.Object({
       name: Type.String({ description: "The member's name, which is also its project's last segment, eg. docs" }),
@@ -1113,16 +1137,11 @@ export default function (pi: ExtensionAPI) {
       brief: Type.Optional(Type.String({ description: "A brief to send instead of a task" })),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      const work =
-        params.task !== undefined
-          ? `Task #${params.task}`
-          : (params.brief ?? "").split("\n").slice(0, 12).join("\n");
       const team = teamState?.team ?? "the team";
       const summary = [
         `Project: ${team}/${params.name}`,
         `Repos: ${params.repos.length ? params.repos.join(", ") : "none"}`,
-        "",
-        work,
+        params.task !== undefined ? `Task #${params.task}` : BRIEF_ABOVE,
       ].join("\n");
       const declined = await askUser(
         ctx,
