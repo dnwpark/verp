@@ -197,25 +197,27 @@ _TERMNAME_APPS = {"xterm-ghostty": "ghostty", "xterm-kitty": "kitty"}
 
 
 def _attached_clients(session: str) -> list[tuple[str, TerminalInfo | None]]:
-    """The TTYs of the terminals attached to `session`, most recently active
-    first, and which terminal app each is, if tmux can tell."""
+    """The TTYs of the terminals attached to verp's tmux server, and which
+    terminal app each is, if tmux can tell. Those attached to `session` come
+    first, and each group is most recently active first."""
     result = _tmux(
         "list-clients",
-        "-t",
-        f"={session}",
         "-F",
-        "#{client_activity} #{client_tty} #{client_termname}",
+        "#{client_activity} #{client_session} #{client_tty} #{client_termname}",
     )
     if result.returncode != 0:
         return []
     clients = [line.split(" ") for line in result.stdout.splitlines()]
-    clients = [c for c in clients if len(c) >= 2]
-    clients.sort(key=lambda c: int(c[0]) if c[0].isdigit() else 0, reverse=True)
+    clients = [c for c in clients if len(c) >= 3]
+    clients.sort(
+        key=lambda c: (c[1] == session, int(c[0]) if c[0].isdigit() else 0),
+        reverse=True,
+    )
     found: list[tuple[str, TerminalInfo | None]] = []
-    for c in clients:
-        app = _TERMNAME_APPS.get(c[2]) if len(c) > 2 else None
+    for _, _, tty, *termname in clients:
+        app = _TERMNAME_APPS.get(termname[0]) if termname else None
         found.append(
-            (c[1], None if app is None else TerminalInfo(app=app, data={}))
+            (tty, None if app is None else TerminalInfo(app=app, data={}))
         )
     return found
 
@@ -283,10 +285,12 @@ def focus_agent(
     for the user, eg. the command to attach to its tmux window.
 
     An agent in verp's tmux has a pane's TTY, which no terminal focuser
-    knows. Its window is selected instead, and the most recently active
-    terminal attached to its session that can be focused is. If none is
-    attached or none can be focused, a new window of `opener`, the caller's
-    terminal app, is opened on it where verp knows how.
+    knows. Instead, a terminal attached to verp's tmux is focused and
+    switched to the agent's window: one already on the agent's team if one
+    can be focused, otherwise the most recently active one, so the number of
+    windows stays down. If none is attached or none can be focused, a new
+    window of `opener`, the caller's terminal app, is opened on it where verp
+    knows how.
     """
     from verp.focus import focus_by_tty, open_terminal, pid_to_tty
 
@@ -302,12 +306,12 @@ def focus_agent(
         return "couldn't focus the agent's terminal"
     session = window.split(":", 1)[0]
     clients = _attached_clients(session)
-    if clients:
-        _tmux("select-window", "-t", window)
-    # A client can outlive its terminal window, so if none can be focused,
-    # open a new window as if none were attached.
+    # A client can outlive its terminal window, so only one that could be
+    # focused is switched, and if none can, a new window is opened as if
+    # none were attached.
     for tty, terminal in clients:
         if focus_by_tty(tty, terminal=terminal):
+            _tmux("switch-client", "-c", tty, "-t", window)
             _report_directory(tty, agent.directory)
             return None
     if open_terminal(_attach_argv(window), opener, agent.directory):

@@ -88,7 +88,7 @@ def test_focus_agent_in_tmux_with_a_terminal(
     tmux: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmux / "clients").write_text(
-        "100 /dev/ttys008 xterm-256color\n300 /dev/ttys009 xterm-ghostty\n"
+        "100 verp-platform /dev/ttys008 xterm-256color\n300 verp-platform /dev/ttys009 xterm-ghostty\n"
     )
     events = _stub_focus(monkeypatch, "/dev/ttys005")
     assert runner.focus_agent(_agent()) is None
@@ -97,7 +97,7 @@ def test_focus_agent_in_tmux_with_a_terminal(
     # It's told the agent's directory, for new tabs and splits.
     assert events == ["focus /dev/ttys009 ghostty", "cwd /dev/ttys009 /w"]
     calls = (tmux / "tmux.log").read_text().splitlines()
-    assert "-L verp select-window -t verp-platform:2" in calls
+    assert "-L verp switch-client -c /dev/ttys009 -t verp-platform:2" in calls
 
 
 def test_focus_agent_in_tmux_without_a_terminal(
@@ -116,7 +116,9 @@ def test_focus_agent_in_tmux_without_a_terminal(
     assert runner.focus_agent(_agent(), opener=ghostty) is None
     assert len(events) == 1
     assert events[0].startswith("open ghostty env -u TMUX ")
-    (tmux / "clients").write_text("100 /dev/ttys010 xterm-ghostty\n")
+    (tmux / "clients").write_text(
+        "100 verp-platform /dev/ttys010 xterm-ghostty\n"
+    )
     for _ in range(50):
         if len(events) == 2:
             break
@@ -193,7 +195,7 @@ def test_focus_agent_skips_clients_without_a_window(
     # A client can outlive its terminal window. The next one is tried, and
     # if none can be focused, a new window is opened.
     (tmux / "clients").write_text(
-        "100 /dev/ttys008 xterm-ghostty\n300 /dev/ttys009 xterm-ghostty\n"
+        "100 verp-platform /dev/ttys008 xterm-ghostty\n300 verp-platform /dev/ttys009 xterm-ghostty\n"
     )
     events = _stub_focus(monkeypatch, "/dev/ttys005", {"/dev/ttys009"})
     assert runner.focus_agent(_agent()) is None
@@ -212,8 +214,8 @@ def test_focus_agent_skips_clients_without_a_window(
     assert events[2].startswith("open ghostty env -u TMUX ")
     # The directory goes to the new window's client, not the stale ones.
     (tmux / "clients").write_text(
-        "100 /dev/ttys008 xterm-ghostty\n300 /dev/ttys009 xterm-ghostty\n"
-        "50 /dev/ttys010 xterm-ghostty\n"
+        "100 verp-platform /dev/ttys008 xterm-ghostty\n300 verp-platform /dev/ttys009 xterm-ghostty\n"
+        "50 verp-platform /dev/ttys010 xterm-ghostty\n"
     )
     for _ in range(50):
         if len(events) == 4:
@@ -239,3 +241,28 @@ def test_terminal_focuser_reports_whether_it_found_the_tab(
     assert not _macos._focus_via_osascript("/dev/ttys009")
     answer = "found"
     assert _macos._focus_via_osascript("/dev/ttys009")
+
+
+def test_focus_agent_switches_a_terminal_from_another_team(
+    tmux: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A terminal on the agent's own team is preferred, even if another
+    # team's terminal was used more recently.
+    (tmux / "clients").write_text(
+        "100 verp-platform /dev/ttys008 xterm-ghostty\n"
+        "300 verp-infra /dev/ttys009 xterm-ghostty\n"
+    )
+    events = _stub_focus(monkeypatch, "/dev/ttys005")
+    assert runner.focus_agent(_agent()) is None
+    assert events == ["focus /dev/ttys008 ghostty", "cwd /dev/ttys008 /w"]
+
+    # Without one, another team's terminal is switched to the agent's window
+    # instead of opening a new one.
+    (tmux / "clients").write_text("300 verp-infra /dev/ttys009 xterm-ghostty\n")
+    events = _stub_focus(monkeypatch, "/dev/ttys005")
+    assert runner.focus_agent(_agent()) is None
+    assert events == ["focus /dev/ttys009 ghostty", "cwd /dev/ttys009 /w"]
+    calls = (tmux / "tmux.log").read_text().splitlines()
+    assert (
+        calls[-1] == "-L verp switch-client -c /dev/ttys009 -t verp-platform:2"
+    )
